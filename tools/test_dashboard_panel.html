@@ -175,11 +175,15 @@
       const map = (panel) => panel.shadowRoot.querySelector('#evmap hui-map-card');
       const series = (panel) => chart(panel)?.fixtureConfig.series.map((s) => s.entity);
       for (const [entry, daily, efficiency, tracker] of [[megane, megDaily, megKwh, megGps], [r5, r5Daily, r5Kwh, r5Gps]]) {
-        const { panel, events } = render({ entry_id: entry, overrides: { location: tracker.entity_id } },
+        const name = entry === r5 ? 'Renault R5' : 'Renault Mégane';
+        const { panel, events } = render({ name, entry_id: entry, overrides: { location: tracker.entity_id } },
           async () => registry, { ...chartStates });
+        const source = () => panel.shadowRoot.querySelector('button[data-more="map_location"]');
         await settle();
         eq(series(panel), [daily.entity_id, efficiency.entity_id], 'chart uses this car’s daily and efficiency series');
         eq(map(panel)?.fixtureConfig.entities[0].entity, tracker.entity_id, 'map uses this car’s tracker');
+        eq(map(panel)?.fixtureConfig.entities[0].name, name, 'marker uses the dashboard name, not tracker initials');
+        eq(source().title, tracker.entity_id, 'map label identifies the bound tracker');
         const oldChart = chart(panel);
         const pending = [];
         window.loadCardHelpers = () => new Promise((resolve) => pending.push(resolve));
@@ -200,11 +204,13 @@
           eq(series(panel), [daily.entity_id], 'R5 keeps its distance chart if efficiency is unavailable');
           eq(map(panel)?.fixtureConfig.entities[0].entity, r5Mirror.entity_id,
             'map switches trackers immediately without requiring new coordinates');
-          panel._cmd('openmap', {});
+          eq(source().title, r5Mirror.entity_id, 'label follows the current tracker');
+          source().click();
           eq(events, [r5Mirror.entity_id], 'map details use the same GPS source as the map');
           delete panel._hass.states[r5Mirror.entity_id];
           panel._update();
           eq(map(panel), null, 'map drops a stale marker instead of switching to the other car');
+          eq(source().disabled, true, 'no details action when no coordinates are available');
         }
       }
       delete window.loadCardHelpers;

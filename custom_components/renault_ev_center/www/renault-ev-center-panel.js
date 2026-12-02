@@ -4286,6 +4286,7 @@ class RenaultEvCenterPanel extends HTMLElement {
   _f(k) { return this._txt(this._field(k)); }
   /** primo entity_id live per un campo KPI cliccabile */
   _historyTarget(key) {
+    if (key === "map_location") return this._location(true)?.entity_id || null;
     if (key === "charging" || key === "plug" || key === "ora_compl") {
       return this._field(key)?.entity_id || null;
     }
@@ -4986,7 +4987,12 @@ class RenaultEvCenterPanel extends HTMLElement {
       }
     });
     root.querySelectorAll("button[data-more]").forEach((el) => {
-      el.disabled = !this._historyTarget(el.dataset.more);
+      const id = this._historyTarget(el.dataset.more);
+      el.disabled = !id;
+      if (el.dataset.more === "map_location") {
+        el.querySelector("b").textContent = this._cfg.name;
+        el.title = id || "";
+      }
     });
     if (this._page === "p1") this._drawMap();
     root.querySelectorAll("[data-sw]").forEach((el) => {
@@ -5431,7 +5437,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       if (this._mapPending !== request || !box.isConnected || this._page !== "p1") return;
       const card = helpers.createCardElement({
         type: "map",
-        entities: [{ entity: loc, focus: true }],
+        entities: [{ entity: loc, name: this._cfg.name, focus: true }],
         hours_to_show: 48,
         auto_fit: false,
         default_zoom: 15,
@@ -6694,7 +6700,11 @@ select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--li
 .carbox{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center;min-height:210px;flex-direction:column;gap:8px}
 .carbox .ph{font-size:52px}
 .carbox img{max-height:190px;max-width:90%;object-fit:contain}
-.mapbox{border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);height:100%;min-height:0}
+.map-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.map-actions button{font:inherit;font-size:13px}
+.map-actions .map-source{min-width:0;overflow-wrap:anywhere;flex:0 1 auto}
+.map-source:disabled{background:var(--panel2);border-color:var(--line);cursor:default}
+.mapbox{border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);height:100%;min-height:0}
 .mapbox ha-map{display:block;width:100%;height:100%}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--panel);color:var(--txt);border:1px solid var(--accent);border-radius:12px;padding:12px 20px;font-size:14px;opacity:0;transition:.3s;z-index:999}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -6797,7 +6807,10 @@ const PAGES = () => ({
 
   <div class="grid g2" style="margin-top:16px;grid-auto-rows:330px">
     <div style="display:flex;flex-direction:column;min-height:0">
-      <div class="btn" data-cmd="refresh_car" style="flex:0 0 auto;margin-bottom:8px;padding:8px 14px;font-size:13px">🔄 Aggiorna posizione auto</div>
+      <div class="map-actions">
+        <button type="button" class="btn map-source" data-more="map_location" disabled><span aria-hidden="true">📍</span> <b></b></button>
+        <button type="button" class="btn" data-cmd="refresh_car">🔄 Aggiorna posizione auto</button>
+      </div>
       <div class="mapbox" id="evmap" style="flex:1;min-height:0"></div>
     </div>
     <div class="card"><h3>${_t("h3_km_percorsi_7_giorni", "📈 Km percorsi (7 giorni)")}</h3>
