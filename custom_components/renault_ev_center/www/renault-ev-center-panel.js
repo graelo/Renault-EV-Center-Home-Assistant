@@ -4034,9 +4034,14 @@ class RenaultEvCenterPanel extends HTMLElement {
     }
   }
 
-  _location() {
-    return this._st(this._ov("location"), this._eid("device_tracker", "posizione"),
-      this._car("device_tracker", "location"), this._car("device_tracker", ""));
+  _location(requireGps = false) {
+    for (const id of [this._ov("location"), this._eid("device_tracker", "posizione"),
+      this._car("device_tracker", "location"), this._car("device_tracker", "")]) {
+      const state = this._st(id);
+      if (state && (!requireGps || (Number.isFinite(state.attributes?.latitude)
+        && Number.isFinite(state.attributes?.longitude)))) return state;
+    }
+    return null;
   }
   _field(k) {
     const S = this;
@@ -4356,7 +4361,10 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._built = true;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._mapCard = null;
-    this._mapTs = 0;
+    this._mapPending = null;
+    this._mapTry = 0;
+    this._kmChart = null;
+    clearTimeout(this._mapT);
     const c = this._cfg;
     this.shadowRoot.innerHTML = `
     <style>${REC_CSS}</style>
@@ -4584,8 +4592,10 @@ class RenaultEvCenterPanel extends HTMLElement {
     // uscendo (la 1.0.51.9 lo faceva): al rientro la mappa ripartiva da zero, con tile
     // e contesto da ricaricare, e sembrava lenta / "non caricava". Il riciclo dei
     // contesti WebGL inutilizzati lo fa il browser.
-    const box = this.shadowRoot.querySelector("#evmap");
-    if (box && box.clientHeight && !this._mapCard) this._drawMap();
+    if (p === "p1") {
+      this._drawMap();
+      this._drawKmChart(this.shadowRoot);
+    }
   }
   _mode_(m) {
     this._mode = m;
@@ -4833,7 +4843,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       }
       case "close_trip": this._call(D, "close_trip", {}, "🏁 Viaggio chiuso"); break;
       case "openmap": {
-        const id = this._location()?.entity_id;
+        const id = this._location(true)?.entity_id;
         if (id) this._moreInfo(id);
         break;
       }
@@ -4985,11 +4995,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     root.querySelectorAll("button[data-more]").forEach((el) => {
       el.disabled = !this._historyTarget(el.dataset.more);
     });
-    const mapSvg = root.querySelector("#evmap");
-    if (mapSvg && (!this._mapTs || Date.now() - this._mapTs > 300000)) {
-      this._mapTs = Date.now();
-      this._drawMap();
-    }
+    if (this._page === "p1") this._drawMap();
     root.querySelectorAll("[data-sw]").forEach((el) => {
       if (el.tagName === "INPUT") { const s = this._hass.states[el.dataset.ent]; if (el.getRootNode().activeElement !== el) el.checked = !!s && s.state === "on"; }
     });
@@ -5389,16 +5395,10 @@ class RenaultEvCenterPanel extends HTMLElement {
   }
 
   async _drawMap() {
-    const box = this.shadowRoot && this.shadowRoot.querySelector("#evmap");
-    if (!box) return;
-    const st = this._location();
-    const loc = st?.entity_id;
-    const la = st && st.attributes ? st.attributes.latitude : null;
-    const lo = st && st.attributes ? st.attributes.longitude : null;
-    const pos = (la === undefined || la === null || lo === undefined || lo === null) ? "" : `${la},${lo}`;
-    // la card mappa è WebGL: nessun contesto se la pagina è nascosta. Se il box non ha
-    // ancora altezza (primo layout) riprovo poche volte, NON all'infinito come prima.
+    const box = this.shadowRoot?.querySelector("#evmap");
+    if (!box || this._page !== "p1") return;
     if (!box.clientHeight) {
+      // WebGL needs a visible container. Wait briefly for the first layout.
       if ((this._mapTry = (this._mapTry || 0) + 1) <= 4) {
         clearTimeout(this._mapT);
         this._mapT = setTimeout(() => this._drawMap(), 500);
@@ -5406,27 +5406,39 @@ class RenaultEvCenterPanel extends HTMLElement {
       return;
     }
     this._mapTry = 0;
-    // GPS assente: la card di HA riceverebbe un'entità senza lat/lon e va in errore
-    // ("Expected value to be of type string, but found null instead")
-    if (!pos) {
-      if (!this._mapCard) box.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--muted);font-size:12px">${_ui("Posizione non disponibile")}</div>`;
+    const state = this._location(true);
+    if (!state) {
+      this._mapPending = this._mapCard = null;
+      box.textContent = _ui("Posizione non disponibile");
       return;
     }
-    if (this._mapCard) {
+
+    const loc = state.entity_id;
+    const pos = `${state.attributes.latitude},${state.attributes.longitude}`;
+    const mounted = this._mapCard?.parentElement === box;
+    const sameTracker = mounted && this._mapEntity === loc;
+    if (sameTracker) {
       this._mapCard.hass = this._hass;
-      // ricentrare = ricreare la card = contesto WebGL nuovo, e il browser scarta i
-      // vecchi ("WebGL context was lost" + subscription perse): solo se la posizione
-      // è cambiata, e mai più spesso di 5 minuti.
-      if (this._mapPos === pos) return;
-      if (this._mapPosT && Date.now() - this._mapPosT < 300000) return;
+      // Throttle re-centering on the same tracker, not changes of tracker.
+      if (this._mapPos === pos || Date.now() - this._mapPosT < 300000) {
+        this._mapPending = null;
+        return;
+      }
+    } else if (mounted) {
+      this._mapCard = null;
+      box.replaceChildren();
     }
+
+    if (this._mapPending?.box === box && this._mapPending.loc === loc) return;
     if (typeof window.loadCardHelpers !== "function") return;
+    const request = { box, loc };
+    this._mapPending = request;
     try {
       const helpers = await window.loadCardHelpers();
-      if (!box.isConnected) return;
+      if (this._mapPending !== request || !box.isConnected || this._page !== "p1") return;
       const card = helpers.createCardElement({
         type: "map",
-        entities: [{ entity: loc }],
+        entities: [{ entity: loc, focus: true }],
         hours_to_show: 48,
         theme_mode: "dark",
         auto_fit: false,
@@ -5436,37 +5448,51 @@ class RenaultEvCenterPanel extends HTMLElement {
       card.hass = this._hass;
       card.style.display = "block";
       card.style.height = "100%";
-      box.innerHTML = "";
-      box.appendChild(card);
+      box.replaceChildren(card);
       this._mapCard = card;
+      this._mapEntity = loc;
       this._mapPos = pos;
       this._mapPosT = Date.now();
-      // il box prende l'altezza solo dopo il layout: ricalcolo e riallineo al centro
       [150, 600, 1500].forEach((ms) => setTimeout(() => {
-        window.dispatchEvent(new Event("resize"));
-        if (this._mapCard) this._mapCard.hass = this._hass;
+        if (this._mapCard === card && card.isConnected) window.dispatchEvent(new Event("resize"));
       }, ms));
     } catch (e) {
-      box.innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--muted);font-size:12px">${_ui("Mappa non disponibile")}</div>`;
+      if (this._mapPending === request && !sameTracker) box.textContent = _ui("Mappa non disponibile");
+    } finally {
+      if (this._mapPending === request) this._mapPending = null;
     }
   }
-  /**
-   * Grafico "Km percorsi (7 giorni)".
-   * Con apexcharts-card installata rende il grafico completo (colonne km + linea consumi,
-   * come da config utente); altrimenti ripiega sulle barre native del pannello.
-   */
+  /** Seven-day Recorder chart, using only live entity IDs from this entry. */
   async _drawKmChart(root) {
     const box = root.querySelector("#kmchart");
-    if (!box) return;
-    const hasApex = typeof customElements !== "undefined" && !!customElements.get("apexcharts-card");
-    if (!hasApex) { this._noApexNotice(box); return; }
-    if (this._kmChart) { this._kmChart.hass = this._hass; return; }
-    // se prima era attivo il fallback nativo, rimuovi la sua intestazione
-    box.parentElement && box.parentElement.querySelectorAll("[data-c='bars7-head']")
-      .forEach((el) => el.remove());
+    if (!box || this._page !== "p1") return;
+    if (!customElements.get("apexcharts-card")) { this._noApexNotice(box); return; }
+
+    const kmId = this._sid("km_giornalieri");
+    const effId = this._sid("kwh_per_100km");
+    const km = this._hass.states[kmId] ? kmId : null;
+    const eff = this._hass.states[effId] ? effId : null;
+    if (!km && !eff) {
+      this._kmChart = null;
+      box.textContent = _ui("Nessun dato storico.");
+      return;
+    }
     if (typeof window.loadCardHelpers !== "function") return;
+    const previous = this._kmChart;
+    if (previous?.box === box && previous.km === km && previous.eff === eff) {
+      if (previous.card) previous.card.hass = this._hass;
+      return;
+    }
+
+    // Container and series are part of the cache key. Registry resolution can
+    // replace both while loading the helpers, leaving the old card detached.
+    const chart = { box, km, eff, card: null };
+    this._kmChart = chart;
+    box.replaceChildren();
     try {
       const helpers = await window.loadCardHelpers();
+      if (this._kmChart !== chart) return;
+      if (this._page !== "p1") { this._kmChart = null; return; }
       const card = helpers.createCardElement({
         type: "custom:apexcharts-card",
         graph_span: "7d",
@@ -5474,12 +5500,12 @@ class RenaultEvCenterPanel extends HTMLElement {
         update_interval: "10min",
         apex_config: { enabled: true, autoScaleYaxis: false, chart: { height: "200px" } },
         yaxis: [
-          { id: "first", min: 0, decimals: 0 },
-          { id: "second", opposite: true, decimals: 1 },
-        ],
+          km && { id: "first", min: 0, decimals: 0 },
+          eff && { id: "second", opposite: true, decimals: 1 },
+        ].filter(Boolean),
         series: [
-          {
-            entity: this._sid("km_giornalieri"),
+          km && {
+            entity: km,
             name: _ui("Km Percorsi"),
             type: "column",
             yaxis_id: "first",
@@ -5493,8 +5519,8 @@ class RenaultEvCenterPanel extends HTMLElement {
             group_by: { func: "max", fill: "zero", duration: "1day" },
             show: { legend_value: false },
           },
-          {
-            entity: this._sid("kwh_per_100km"),
+          eff && {
+            entity: eff,
             name: _ui("Media Consumi"),
             yaxis_id: "second",
             curve: "smooth",
@@ -5510,20 +5536,20 @@ class RenaultEvCenterPanel extends HTMLElement {
             group_by: { func: "avg", fill: "last", duration: "1day" },
             show: { legend_value: false },
           },
-        ],
+        ].filter(Boolean),
         header: { show: true, show_states: true },
         all_series_config: { stroke_width: 1, show: { extremas: true } },
       });
+      if (card.localName !== "apexcharts-card") throw new Error("ApexCharts card could not be created");
       card.hass = this._hass;
       card.style.display = "block";
-      box.innerHTML = "";
-      box.appendChild(card);
-      this._kmChart = card;
+      box.replaceChildren(card);
+      chart.card = card;
     } catch (e) {
-      this._noApexNotice(box);
+      if (this._kmChart === chart) box.textContent = _ui("Grafico non disponibile.");
     }
   }
-  /** apexcharts-card assente (o in errore): solo avviso, nessun grafico alternativo */
+  /** apexcharts-card assente: mostra come installarla. */
   _noApexNotice(box) {
     box.style.cssText = "";
     box.innerHTML =

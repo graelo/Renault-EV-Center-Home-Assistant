@@ -136,6 +136,70 @@
       await settle();
       expectKpi(panel, 'km_per_kwh', 5.45, megKm.entity_id);
     }
+
+    {
+      customElements.define('apexcharts-card', class extends HTMLElement {});
+      const helpers = { createCardElement(cfg) {
+        eq(cfg.type === 'custom:apexcharts-card' && cfg.series.some(({ entity }) => !entity), false,
+          'never construct ApexCharts with an unresolved entity');
+        const card = document.createElement(cfg.type === 'map' ? 'hui-map-card' : 'apexcharts-card');
+        card.fixtureConfig = cfg;
+        return card;
+      } };
+      window.loadCardHelpers = async () => helpers;
+      const megDaily = rec(megane, 'km_daily', 'sensor.megane_daily_distance');
+      const r5Daily = rec(r5, 'km_daily', 'sensor.r5_daily_distance');
+      const megGps = renault('megane-device', 'device_tracker.megane_gps', 'location');
+      const r5Gps = renault('r5-device', 'device_tracker.r5_gps', 'location');
+      const r5Mirror = rec(r5, 'tracker', 'device_tracker.r5_location', 'posizione');
+      const registry = [...rows, megDaily, r5Daily, megGps, r5Gps, r5Mirror];
+      // Same marker name and coordinates; only the entity ID distinguishes these trackers.
+      const gps = ({ entity_id }) => ({ entity_id, state: 'not_home', attributes: {
+        latitude: 0.125, longitude: 0.25, friendly_name: 'HL Vehicle',
+      } });
+      const chartStates = { ...states,
+        [megDaily.entity_id]: { entity_id: megDaily.entity_id, state: '10', attributes: {} },
+        [r5Daily.entity_id]: { entity_id: r5Daily.entity_id, state: '35', attributes: {} },
+        ...Object.fromEntries([megGps, r5Gps, r5Mirror].map((e) => [e.entity_id, gps(e)])),
+      };
+      const chart = (panel) => panel.shadowRoot.querySelector('#kmchart apexcharts-card');
+      const map = (panel) => panel.shadowRoot.querySelector('#evmap hui-map-card');
+      const series = (panel) => chart(panel)?.fixtureConfig.series.map((s) => s.entity);
+      for (const [entry, daily, efficiency, tracker] of [[megane, megDaily, megKwh, megGps], [r5, r5Daily, r5Kwh, r5Gps]]) {
+        const { panel, events } = render({ entry_id: entry, overrides: { location: tracker.entity_id } },
+          async () => registry, { ...chartStates });
+        await settle();
+        eq(series(panel), [daily.entity_id, efficiency.entity_id], 'chart uses this car’s daily and efficiency series');
+        eq(map(panel)?.fixtureConfig.entities[0].entity, tracker.entity_id, 'map uses this car’s tracker');
+        const oldChart = chart(panel);
+        const pending = [];
+        window.loadCardHelpers = () => new Promise((resolve) => pending.push(resolve));
+        panel._build();
+        const obsoleteChartBox = panel.shadowRoot.querySelector('#kmchart');
+        panel._build();
+        for (const resolve of pending.reverse()) resolve(helpers);
+        await settle();
+        eq(oldChart.isConnected, false, 'old chart detached by rebuild');
+        eq(obsoleteChartBox.childElementCount, 0, 'stale async request leaves replaced chart host alone');
+        eq(series(panel), [daily.entity_id, efficiency.entity_id], 'chart mounted again after rebuild');
+        window.loadCardHelpers = async () => helpers;
+        if (entry === r5) {
+          delete panel._hass.states[efficiency.entity_id];
+          delete panel._hass.states[tracker.entity_id];
+          panel._update();
+          await settle();
+          eq(series(panel), [daily.entity_id], 'R5 keeps its distance chart if efficiency is unavailable');
+          eq(map(panel)?.fixtureConfig.entities[0].entity, r5Mirror.entity_id,
+            'map switches trackers immediately without requiring new coordinates');
+          panel._cmd('openmap', {});
+          eq(events, [r5Mirror.entity_id], 'map details use the same GPS source as the map');
+          delete panel._hass.states[r5Mirror.entity_id];
+          panel._update();
+          eq(map(panel), null, 'map drops a stale marker instead of switching to the other car');
+        }
+      }
+      delete window.loadCardHelpers;
+    }
     render({ ...config, name: 'Mégane E-Tech' });
     result.dataset.result = 'pass';
     result.textContent = 'PASS: Renault dashboard regression tests';
