@@ -2,6 +2,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Renault EV Center dashboard regression test</title>
+<style>html{color-scheme:light dark;font-family:system-ui} body{margin:8px} #result{display:block;margin-bottom:8px}</style>
 <!-- Open directly in a browser. No HA connection: registry, states and services are fixtures. -->
 <output id="result">Running…</output>
 <main id="fixture"></main>
@@ -32,9 +33,13 @@
   const megPlug = renault('megane-device', 'binary_sensor.prise_renommee', 'plug_status');
   const megLight = renault('megane-device', 'button.megane_clignoter_renomme', 'flash_lights');
   const r5Light = renault('r5-device', 'button.renault_r5_flash_lights', 'flash_lights');
-  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight];
-  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown'];
+  const megReady = rec(megane, 'uso_tipico', 'sensor.renault_megane_usage_typique');
+  const r5Ready = rec(r5, 'uso_tipico', 'sensor.renault_r5_usage_typique');
+  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight, megReady, r5Ready];
+  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown', '33', '41'];
   const states = Object.fromEntries(rows.map(({ entity_id }, i) => [entity_id, { entity_id, state: values[i], attributes: {} }]));
+  states[megReady.entity_id].attributes = { notifica_attiva: true, campioni: 4, kwh_mancanti: 0 };
+  states[r5Ready.entity_id].attributes = { notifica_attiva: true, campioni: 3, kwh_mancanti: 9 };
   const config = { entry_id: megane, overrides: { battery: megBattery.entity_id, plug: megPlug.entity_id, light: megLight.entity_id } };
 
   function render(options = {}, callWS = async () => rows, stateMap = states) {
@@ -72,6 +77,7 @@
       expectKpi(panel, 'km_per_kwh', 5.45, megKm.entity_id);
       expectKpi(panel, 'kwh_100', 18.36, megKwh.entity_id);
       eq(panel._plugOn(), true, 'explicit renamed plug mapping');
+      eq(panel.shadowRoot.querySelector('[data-l="tile"]').textContent, 'Prêt', 'scoped Mégane readiness tile');
       for (let i = 0; i < 3; i++) panel._build();
       for (const key of ['km_per_kwh', 'kwh_100']) kpi(panel, key).querySelector('b').click();
       eq(events, [megKm.entity_id, megKwh.entity_id], 'one event per click after rebuilds');
@@ -91,6 +97,9 @@
       await settle();
       expectKpi(panel, 'km_per_kwh', 7, r5Km.entity_id);
       expectKpi(panel, 'kwh_100', 14.29, r5Kwh.entity_id);
+      const root = panel.shadowRoot;
+      root.querySelector('.nav button[data-p="p12"]').click();
+      eq(root.querySelector('#p12.page.active [data-l="status"]').textContent, 'À charger', 'scoped R5 readiness page');
     }
     {
       const partial = { ...states, [megKm.entity_id]: { ...states[megKm.entity_id], state: 'unavailable' } };
@@ -200,7 +209,40 @@
       }
       delete window.loadCardHelpers;
     }
-    render({ ...config, name: 'Mégane E-Tech' });
+
+    const location = renault('megane-device', 'device_tracker.megane_position', 'location');
+    const charging = renault('megane-device', 'sensor.megane_charging', 'charging_status');
+    const range = renault('megane-device', 'sensor.megane_range', 'battery_autonomy');
+    const finish = rec(megane, 'ora_completamento', 'sensor.megane_charge_finish');
+    const { panel, calls, events } = render({ ...config, name: 'Mégane E-Tech', overrides: {
+      ...config.overrides, charging: charging.entity_id, location: location.entity_id, range: range.entity_id,
+    } }, async () => [...rows, location, charging, range, finish], {
+      ...states,
+      [location.entity_id]: { entity_id: location.entity_id, state: 'not_home', attributes: {
+        in_zones: ['zone.Parking'], address: '18, avenue du Général de Gaulle, Saint-Germain-en-Laye',
+      } },
+      [charging.entity_id]: { entity_id: charging.entity_id, state: 'charge_in_progress', attributes: {} },
+      [range.entity_id]: { entity_id: range.entity_id, state: '254', attributes: {} },
+      [finish.entity_id]: { entity_id: finish.entity_id, state: '18:30', attributes: {} },
+    });
+    await settle();
+    const root = panel.shadowRoot, app = root.querySelector('.app');
+    eq(root.querySelector('#vehicle-status-heading').textContent, 'État du véhicule', 'localized status heading');
+    eq(root.querySelectorAll('.vehicle-status dt').length, 5, 'five read-only status rows');
+    eq(root.querySelectorAll('.vehicle-status [data-cmd]').length, 0, 'no commands in the status pane');
+    eq([...root.querySelectorAll('.vehicle-commands button')].map((btn) => btn.dataset.cmd),
+      ['ac', 'charge', 'horn', 'flash'], 'four native vehicle commands');
+    root.querySelector('.vehicle-status [data-more="plug"]').click();
+    eq(calls, [], 'status details never send a command');
+    eq(events, [megPlug.entity_id], 'status details open the actual mapped source');
+    eq(root.querySelector('[data-mode]'), null, 'no manual color scheme control');
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    eq(getComputedStyle(app).colorScheme, dark ? 'dark' : 'light', 'browser preference selects the color scheme');
+    const before = getComputedStyle(app).getPropertyValue('--accent').trim();
+    panel._theme_('giallo');
+    eq(getComputedStyle(app).getPropertyValue('--accent').trim() !== before, true, 'palette can change independently of the scheme');
+    eq(getComputedStyle(app).colorScheme, dark ? 'dark' : 'light', 'palette does not change the color scheme');
+    panel._theme_('ev');
     result.dataset.result = 'pass';
     result.textContent = 'PASS: Renault dashboard regression tests';
   } catch (error) {

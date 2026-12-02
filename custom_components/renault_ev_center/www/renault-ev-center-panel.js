@@ -1460,6 +1460,13 @@ const UI = {
     "es": "Carga",
     "de": "Laden"
   },
+  "Stato del veicolo": {
+    "en": "Vehicle status",
+    "fr": "État du véhicule",
+    "es": "Estado del vehículo",
+    "de": "Fahrzeugstatus",
+    "hr": "Status vozila"
+  },
   "Caricati": {
     "en": "Charged",
     "fr": "Chargés",
@@ -3702,7 +3709,6 @@ class RenaultEvCenterPanel extends HTMLElement {
     };
     this._page = localStorage.getItem("rec_panel_page") || "p1";
     this._theme = localStorage.getItem("rec_panel_theme") || "ev";
-    this._mode = localStorage.getItem("rec_panel_mode") || "dark";
     this._built = false;
     this._raf = null;
     this._regKeys = null;
@@ -4368,7 +4374,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     const c = this._cfg;
     this.shadowRoot.innerHTML = `
     <style>${REC_CSS}</style>
-    <div class="app" data-theme="${this._theme}" data-mode="${this._mode}">
+    <div class="app" data-theme="${this._theme}">
       <div class="sidebar">
         <div class="logo">
           <svg class="ph" viewBox="-70 -70 140 140" aria-hidden="true"><path d="M0,-62 L40,0 L0,62 L-40,0 Z" fill="none" stroke="currentColor" stroke-width="10" stroke-linejoin="miter"/><path d="M0,-34 L21,0 L0,34 L-21,0 Z" fill="#FFCB00"/></svg>
@@ -4377,18 +4383,14 @@ class RenaultEvCenterPanel extends HTMLElement {
         <div class="nav" id="nav">
           ${this._navItems().map(([id, em, label]) => `<button data-p="${id}" class="${id === this._page ? "active" : ""}"><span class="em">${em}</span> ${_t("nav_" + id, label)}</button>`).join("")}
         </div>
-        <div class="modes">
-          <button data-mode="dark" class="${this._mode === "light" ? "" : "on"}">🌙 ${_t("mode_dark", "Scuro")}</button>
-          <button data-mode="light" class="${this._mode === "light" ? "on" : ""}">☀️ ${_t("mode_light", "Chiaro")}</button>
-        </div>
       </div>
       <div class="mobilenav" id="mnav">
         ${this._navItems().map(([id, em, label]) => `<button data-p="${id}" class="${id === this._page ? "active" : ""}"><span class="em">${em}</span> ${_t("nav_" + id, label)}</button>`).join("")}
       </div>
       <div class="main">${this._pages().map(([id, html]) => `<section id="${id}" class="page ${id === this._page ? "active" : ""}">${html}</section>`).join("")}
       </div>
-    </div>
-    <div id="toast"></div>`;
+      <div id="toast" role="status"></div>
+    </div>`;
     // nav + temi
     const gotoHandler = (ev) => {
       const b = ev.target.closest("button[data-p]");
@@ -4399,9 +4401,6 @@ class RenaultEvCenterPanel extends HTMLElement {
     this.shadowRoot.getElementById("mnav").addEventListener("click", gotoHandler);
     this.shadowRoot.querySelectorAll("[data-palette]").forEach((b) => {
       b.addEventListener("click", () => this._theme_(b.dataset.palette));
-    });
-    this.shadowRoot.querySelectorAll(".modes [data-mode]").forEach((b) => {
-      b.addEventListener("click", () => this._mode_(b.dataset.mode));
     });
     // comandi / bottoni
     this.shadowRoot.querySelectorAll("[data-cmd]").forEach((el) => {
@@ -4596,12 +4595,6 @@ class RenaultEvCenterPanel extends HTMLElement {
       this._drawMap();
       this._drawKmChart(this.shadowRoot);
     }
-  }
-  _mode_(m) {
-    this._mode = m;
-    localStorage.setItem("rec_panel_mode", m);
-    this.shadowRoot.querySelector(".app").dataset.mode = m;
-    this.shadowRoot.querySelectorAll(".modes [data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   }
   _theme_(t) {
     this._theme = t;
@@ -5440,7 +5433,6 @@ class RenaultEvCenterPanel extends HTMLElement {
         type: "map",
         entities: [{ entity: loc, focus: true }],
         hours_to_show: 48,
-        theme_mode: "dark",
         auto_fit: false,
         default_zoom: 15,
         focus_entity: loc,
@@ -6560,20 +6552,32 @@ const THEMES = [
 // NB: nome prefissato per NON ombreggiare window.CSS (romperebbe CSS.escape di altre card)
 const REC_CSS = `
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap");
-.app{background:var(--bg);color:var(--txt);font-family:Inter,'Segoe UI',system-ui,sans-serif;transition:background .25s,color .25s;user-select:text}
-.app[data-theme="ev"]{--bg:#0b0f17;--panel:rgba(255,255,255,.06);--panel2:#111826;--glass:rgba(255,255,255,.06);--glass-hi:rgba(255,255,255,.10);--line:rgba(255,255,255,.09);--txt:#f3f6fb;--muted:#8b97a8;--accent:#ffd23f;--accent-soft:rgba(255,210,63,.14);--good:#3ee08f;--warn:#ffb020;--bad:#ff5d6c;--blob1:rgba(77,141,255,.28)}
-.app[data-theme="blu"]{--bg:#0d1522;--panel:#14202f;--panel2:#101b2c;--glass:rgba(77,141,255,.07);--glass-hi:rgba(77,141,255,.12);--line:rgba(120,160,220,.14);--txt:#e8eef6;--muted:#8296ad;--accent:#4d8dff;--accent-soft:rgba(77,141,255,.15);--good:#4ade80;--warn:#fbbf24;--bad:#f87171;--blob1:rgba(77,141,255,.28)}
-.app[data-theme="giallo"]{--bg:#141414;--panel:#1d1d1d;--panel2:#181818;--glass:rgba(255,255,255,.05);--glass-hi:rgba(255,255,255,.09);--line:rgba(255,255,255,.10);--txt:#f2f2f2;--muted:#9e9e9e;--accent:#F5CB39;--accent-soft:rgba(245,203,57,.14);--good:#7ed957;--warn:#ff9f43;--bad:#ff5252;--blob1:rgba(245,203,57,.18)}
-.app[data-theme="verde"]{--bg:#0f1613;--panel:#16211c;--panel2:#121a16;--glass:rgba(87,185,138,.06);--glass-hi:rgba(87,185,138,.11);--line:rgba(120,200,160,.14);--txt:#e9f2ec;--muted:#87a094;--accent:#57b98a;--accent-soft:rgba(87,185,138,.15);--good:#57b98a;--warn:#fbbf24;--bad:#f87171;--blob1:rgba(87,185,138,.24)}
-.app[data-theme="aviation"]{--bg:#16181c;--panel:#20242b;--panel2:#1a1d23;--glass:rgba(255,255,255,.05);--glass-hi:rgba(255,255,255,.09);--line:rgba(255,255,255,.10);--txt:#eef1f5;--muted:#9aa4b1;--accent:#c9d4e2;--accent-soft:rgba(201,212,226,.13);--good:#7ed957;--warn:#fbbf24;--bad:#ff6b6b;--blob1:rgba(201,212,226,.12)}
-.app[data-mode="light"]{--bg:#eef2f8;--panel:#ffffff;--panel2:#f6f8fc;--glass:rgba(255,255,255,.8);--glass-hi:rgba(255,255,255,.95);--line:rgba(15,23,42,.09);--txt:#0f172a;--muted:#64748b;--blob1:rgba(37,99,235,.16)}
-.app[data-mode="light"][data-theme="ev"]{--accent:#2563eb;--accent-soft:rgba(37,99,235,.12);--good:#16a34a;--warn:#d97706;--bad:#dc2626}
 *{margin:0;padding:0;box-sizing:border-box}
 :host{display:block}
-.sidebar{position:absolute;top:0;bottom:0;left:0;width:230px;background:var(--glass);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border-right:1px solid var(--line);padding:18px 12px;overflow-y:auto}
-.app{display:flex;min-height:520px;position:relative;overflow:hidden;border-radius:14px}
-.app::before{content:"";position:absolute;width:620px;height:620px;border-radius:50%;filter:blur(90px);background:var(--blob1);top:-200px;right:-160px;pointer-events:none;z-index:0}
-.main{flex:1;margin-left:230px;padding:24px 28px}
+.app{
+  color-scheme:light;
+  --bg:#f4f6f9;--panel:#fff;--panel2:#f0f3f7;--line:#d5dde7;
+  --txt:#172130;--muted:#4e5e71;--good:#197243;--warn:#946000;--bad:#b1293c;
+  --accent-light:#1d55aa;--accent-dark:#ffd23f;--accent:var(--accent-light);
+  --accent-soft:color-mix(in srgb,var(--accent) 12%,transparent);
+  background:var(--bg);color:var(--txt);font-family:Inter,'Segoe UI',system-ui,sans-serif;
+  display:flex;min-height:520px;position:relative;overflow:hidden;border-radius:10px;
+}
+.app[data-theme="blu"]{--accent-light:#204aca;--accent-dark:#82afff}
+.app[data-theme="giallo"]{--accent-light:#805a00;--accent-dark:#f5cb39}
+.app[data-theme="verde"]{--accent-light:#126446;--accent-dark:#71d7a3}
+.app[data-theme="aviation"]{--accent-light:#465971;--accent-dark:#c9d4e2}
+@media (prefers-color-scheme:dark){
+  .app{
+    color-scheme:dark;
+    --bg:#10151d;--panel:#19212c;--panel2:#222c39;--line:#394655;
+    --txt:#edf1f7;--muted:#a9b5c5;--good:#76dfa6;--warn:#ffca68;--bad:#ff8490;
+    --accent:var(--accent-dark);
+  }
+}
+:focus-visible,.switch input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+.sidebar{position:absolute;inset:0 auto 0 0;width:230px;background:var(--panel);border-right:1px solid var(--line);padding:18px 12px;overflow-y:auto}
+.main{flex:1;min-width:0;margin-left:230px;padding:24px 28px}
 .logo{display:flex;align-items:center;gap:12px;padding:6px 10px 14px}
 .logo .ph{width:34px;height:34px;flex:0 0 auto;display:block}
 .logo b{display:block;font-size:15px;line-height:1.15}
@@ -6604,8 +6608,8 @@ h1{font-size:26px;margin-bottom:4px}
   .note{margin-top:26px;color:var(--muted);font-size:12.5px;border-top:1px dashed var(--line);padding-top:14px}
 .switch{position:relative;width:46px;height:25px;flex-shrink:0;display:inline-block}
 .switch input{opacity:0;width:0;height:0}
-.switch span{position:absolute;inset:0;background:#39445a;border-radius:999px;transition:.25s;cursor:pointer}
-.switch span::before{content:"";position:absolute;width:19px;height:19px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.25s}
+.switch span{position:absolute;inset:0;background:var(--muted);border-radius:999px;transition:.25s;cursor:pointer}
+.switch span::before{content:"";position:absolute;width:19px;height:19px;border-radius:50%;background:var(--panel);top:3px;left:3px;transition:.25s}
 .switch input:checked + span{background:var(--accent)}
 .switch input:checked + span::before{transform:translateX(21px)}
 @media(max-width:700px){
@@ -6616,22 +6620,18 @@ h1{font-size:26px;margin-bottom:4px}
   .mobilenav button.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
   .main{padding:14px 14px}
 }
-.card{position:relative;background:var(--glass);backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 -14px 30px rgba(0,0,0,.42),0 16px 36px rgba(0,0,0,.32)}
-.card::before{content:"";position:absolute;inset:0;border-radius:16px;padding:1px;background:linear-gradient(135deg,var(--accent),transparent 42%,rgba(255,255,255,.04));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.card{min-width:0;position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
 .card h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:12px;font-weight:600}
 .compact .card{padding:14px}.compact .card h3{margin-bottom:8px}.compact .row{padding:5px 0;font-size:13.5px}.compact .inp{margin:5px 0;font-size:13.5px}.compact .btn{padding:7px 12px;font-size:13px}.compact .grid{gap:12px}
 .big{font-size:44px;font-weight:800;line-height:1}
 .big small{font-size:18px;font-weight:600;color:var(--muted)}
-.bar{height:10px;background:rgba(0,0,0,.35);border-radius:99px;margin-top:12px;overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.6)}
-.bar i{display:block;height:100%;border-radius:99px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.bar{height:8px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--accent)}
 .row{display:flex;justify-content:space-between;font-size:14.5px;padding:8px 0;border-bottom:1px solid var(--line);gap:10px}
 .row:last-child{border-bottom:none}
 .row span:first-child{color:var(--muted)}
-button[data-more]{font-family:inherit;color:inherit;width:100%}
+button[data-more]{font:inherit;color:inherit}
 button[data-more]:enabled{cursor:pointer}
-button[data-more]:enabled:hover{border-color:var(--accent)}
-button[data-more]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button[data-more]:disabled,.cmd:not([data-more]):not([data-cmd]){cursor:default}
 .kv-label{display:block;color:var(--muted);font-size:10px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel2)}
@@ -6641,18 +6641,30 @@ button[data-more]:disabled,.cmd:not([data-more]):not([data-cmd]){cursor:default}
 .dchip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
 @media(max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
-.tile{position:relative;background:var(--glass);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid var(--line);border-radius:22px;padding:16px;display:flex;gap:13px;align-items:center;box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 -12px 26px rgba(0,0,0,.38),0 14px 30px rgba(0,0,0,.3)}
+.tile{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;gap:12px;align-items:center}
 .tile .em{width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:21px;background:var(--accent-soft)}
 .tile .v{font-size:24px;font-weight:800;line-height:1.05}
 .tile .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:3px}
-.cmd{position:relative;background:var(--glass-hi);border:1px solid var(--line);border-radius:20px;padding:15px 8px;text-align:center;font-size:13.5px;cursor:pointer;box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 -10px 22px rgba(0,0,0,.35),0 12px 26px rgba(0,0,0,.3)}
-.kv{text-align:center;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:12px;padding:10px 4px;box-shadow:0 1px 0 rgba(255,255,255,.08) inset}
-.kv:hover{border-color:var(--accent)}
-.kv b{display:block;font-size:22px;font-weight:800;line-height:1.1}
-.kv div{font-size:10.5px;letter-spacing:.04em;color:var(--muted);margin-top:2px}
-.cmd .em{font-size:22px;display:block;margin-bottom:5px}
-.cmd b{display:block;margin-top:2px;font-weight:600}
-.cmd:hover{border-color:var(--accent)}
+.overview-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:start;margin-top:10px}
+.overview-controls{min-width:0;display:grid;gap:12px}
+.vehicle-status{background:var(--panel2);padding:14px 16px}
+.vehicle-status h3{margin-bottom:5px}
+.status-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 0;font-size:13px;border-bottom:1px solid var(--line)}
+.status-row:last-child{border-bottom:0}
+.status-row dt{color:var(--muted);flex-shrink:0}
+.status-row dd{min-width:0;text-align:end;overflow-wrap:anywhere;font-weight:600}
+.status-row button{background:none;border:0;text-align:inherit;padding:0}
+.status-row button:enabled{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.command-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cmd,.kv{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;text-align:center}
+.cmd{line-height:1.3;font-family:inherit;font-size:13px;font-weight:600;padding:10px 6px;min-height:52px;cursor:pointer}
+.cmd .em{display:block;font-size:18px;margin-bottom:3px}
+.cmd:hover,.kv:enabled:hover{border-color:var(--accent);background:var(--accent-soft)}
+.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:12px}
+.kv{grid-column:span 2;width:100%;padding:8px 4px}
+.kv b{display:block;font-size:18px;font-weight:750;line-height:1.15}
+.kpi-grid .kv:nth-child(-n+2){grid-column:span 3}
+.kpi-grid .kv:nth-child(-n+2) b{font-size:23px}
 table{width:100%;border-collapse:collapse;font-size:13.5px}
 th{color:var(--muted);text-align:left;font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--line)}
 td{padding:9px 10px;border-bottom:1px solid var(--line)}
@@ -6674,17 +6686,14 @@ select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--li
 .inp{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;gap:10px}
 .inp input{width:110px;text-align:right}
 .inp .u{color:var(--muted);font-size:12px;width:52px}
-.btn{background:var(--glass-hi);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:11px 14px;font-size:13px;cursor:pointer;text-align:center;flex:1;box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 10px 22px rgba(0,0,0,.3)}
-.btn:hover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft),0 1px 0 rgba(255,255,255,.05) inset,0 12px 24px rgba(0,0,0,.35)}
-.btn.active{border-color:var(--accent);background:var(--accent-soft);color:var(--txt);font-weight:600;box-shadow:0 0 0 1px var(--accent)}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px 13px;font-size:13px;cursor:pointer;text-align:center;flex:1}
+.btn:hover,.btn.active{border-color:var(--accent);background:var(--accent-soft)}
+.btn.active{font-weight:600}
 .palette .btn{flex:0 0 auto;min-width:150px;display:flex;align-items:center;gap:8px;justify-content:flex-start}
-.netto{background:linear-gradient(135deg,var(--accent-soft),transparent);border-color:var(--accent)}
-.carbox{position:relative;border-radius:14px;overflow:hidden;border:1px dashed var(--accent);background:radial-gradient(ellipse at 50% 115%,var(--accent-soft),transparent 60%),var(--panel);display:flex;align-items:center;justify-content:center;min-height:210px;flex-direction:column;gap:8px}
+.netto{border-color:var(--accent)}
+.carbox{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center;min-height:210px;flex-direction:column;gap:8px}
 .carbox .ph{font-size:52px}
-.carbox img{max-height:190px;max-width:90%;object-fit:contain;-webkit-mask-image:linear-gradient(to bottom,#000 55%,transparent 100%);mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)}
-.modes{display:flex;gap:6px;margin:12px 4px 0;background:var(--glass-hi);border-radius:999px;padding:4px}
-.modes button{flex:1;background:none;border:none;color:var(--muted);padding:6px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
-.modes button.on{background:var(--txt);color:var(--bg)}
+.carbox img{max-height:190px;max-width:90%;object-fit:contain}
 .mapbox{border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);height:100%;min-height:0}
 .mapbox ha-map{display:block;width:100%;height:100%}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--panel);color:var(--txt);border:1px solid var(--accent);border-radius:12px;padding:12px 20px;font-size:14px;opacity:0;transition:.3s;z-index:999}
@@ -6693,7 +6702,7 @@ select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--li
 
 const PAGES = () => ({
   p1: `<h1>Panoramica</h1>
-  <div class="grid g3">
+  <div class="grid overview-grid">
     <div class="card" style="padding:0;overflow:hidden">
       <div class="carbox" style="min-height:170px;border:none;border-radius:0;background:var(--panel);position:relative;padding:18px 16px">
         <div data-c="carimg" style="width:100%;display:flex;align-items:center;justify-content:center;min-height:120px"><div class="ph">🚗</div></div>
@@ -6710,7 +6719,7 @@ const PAGES = () => ({
           </div>
         </div>
         <div style="margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--panel2);font-size:13px;display:flex;justify-content:space-between"><span data-c="chargestatus">Non in carica</span><b><span data-f="wb_potenza">—</span> kW</b></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:12px">
+        <div class="kpi-grid">
           <button type="button" class="kv" data-more="km_per_kwh" disabled><b data-f="km_per_kwh" data-dec="2">—</b><span class="kv-label">KM/KWH</span></button>
           <button type="button" class="kv" data-more="kwh_100" disabled><b data-f="kwh_100" data-dec="2">—</b><span class="kv-label">KWH/100KM</span></button>
           <button type="button" class="kv" data-more="km_oggi" disabled><b data-f="km_oggi" data-dec="1">—</b><span class="kv-label">KM OGGI</span></button>
@@ -6719,18 +6728,26 @@ const PAGES = () => ({
         </div>
       </div>
     </div>
-    <div class="card"><h3>${_t("h3_comandi_renault", "Comandi Renault")}</h3>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-        <button type="button" class="cmd" data-more="charging" disabled><span class="em">🔌</span>Carica<b data-v="cmd_charge">—</b></button>
-        <div class="cmd"><span class="em">📍</span>Zona ricarica<b data-v="cmd_zona">—</b></div>
-        <div class="cmd"><span class="em">🏠</span>Indirizzo<b data-v="cmd_addr">—</b></div>
-        <button type="button" class="cmd" data-more="plug" disabled><span class="em">🔗</span>Presa<b data-v="cmd_plug">—</b></button>
-        <div class="cmd" data-cmd="ac"><span class="em">🧊</span>Avvia A/C<b>Premi ▸</b></div>
-        <div class="cmd" data-cmd="charge"><span class="em">⚡</span>Avvia carica<b>Premi ▸</b></div>
-        <button type="button" class="cmd" data-more="ora_compl" disabled><span class="em">⏱</span>Fine ricarica<b data-v="cmd_ora">—</b></button>
-        <div class="cmd" data-cmd="horn"><span class="em">📣</span>Clacson<b>Premi ▸</b></div>
-        <div class="cmd" data-cmd="flash"><span class="em">💡</span>Lampeggia<b>Premi ▸</b></div>
-      </div>
+    <div class="overview-controls">
+      <section class="card vehicle-status" aria-labelledby="vehicle-status-heading">
+        <h3 id="vehicle-status-heading">${_ui("Stato del veicolo")}</h3>
+        <dl>
+          <div class="status-row"><dt id="status-charge-label">Carica</dt><dd><button id="status-charge" type="button" aria-labelledby="status-charge-label status-charge" data-more="charging" data-v="cmd_charge" disabled>—</button></dd></div>
+          <div class="status-row"><dt>Zona ricarica</dt><dd data-v="cmd_zona">—</dd></div>
+          <div class="status-row"><dt>Indirizzo</dt><dd data-v="cmd_addr">—</dd></div>
+          <div class="status-row"><dt id="status-plug-label">Presa</dt><dd><button id="status-plug" type="button" aria-labelledby="status-plug-label status-plug" data-more="plug" data-v="cmd_plug" disabled>—</button></dd></div>
+          <div class="status-row"><dt id="status-finish-label">Fine ricarica</dt><dd><button id="status-finish" type="button" aria-labelledby="status-finish-label status-finish" data-more="ora_compl" data-v="cmd_ora" disabled>—</button></dd></div>
+        </dl>
+      </section>
+      <section class="card vehicle-commands" aria-labelledby="vehicle-commands-heading">
+        <h3 id="vehicle-commands-heading">${_t("h3_comandi_renault", "Comandi Renault")}</h3>
+        <div class="command-grid">
+          <button type="button" class="cmd" data-cmd="ac"><span class="em" aria-hidden="true">❄️</span>Avvia A/C</button>
+          <button type="button" class="cmd" data-cmd="charge"><span class="em" aria-hidden="true">⚡</span>Avvia carica</button>
+          <button type="button" class="cmd" data-cmd="horn"><span class="em" aria-hidden="true">📣</span>Clacson</button>
+          <button type="button" class="cmd" data-cmd="flash"><span class="em" aria-hidden="true">💡</span>Lampeggia</button>
+        </div>
+      </section>
     </div>
     <div class="card"><h3>${_t("h3_efficienza", "Efficienza")}</h3>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
