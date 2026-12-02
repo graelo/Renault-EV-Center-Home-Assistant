@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renault EV Center dashboard regression test</title>
+<!-- Open directly in a browser. No HA connection: registry, states and services are fixtures. -->
+<output id="result">Running…</output>
+<main id="fixture"></main>
+<script src="../custom_components/renault_ev_center/www/renault-ev-center-panel.js"></script>
+<script>
+(async () => {
+  const result = document.getElementById('result');
+  const fixture = document.getElementById('fixture');
+  const eq = (actual, expected, context) => {
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      throw new Error(`${context}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+    }
+  };
+  const rec = (entry, key, entity_id, translation_key = key) => ({
+    platform: 'renault_ev_center', config_entry_id: entry, entity_id, translation_key,
+    unique_id: `${entry}_${key}`,
+  });
+  const renault = (device_id, entity_id, translation_key) => ({
+    platform: 'renault', config_entry_id: 'one-renault-account', device_id, entity_id, translation_key,
+  });
+  const megane = 'entry_megane', r5 = 'entry_r5';
+  const megKm = { ...rec(megane, 'eff_km_per_kwh', 'sensor.renault_megane_km_par_kwh'), original_name: 'km par kWh' };
+  const megKwh = rec(megane, 'eff_kwh_100km', 'sensor.capteur_renomme');
+  const r5Km = rec(r5, 'eff_km_per_kwh', 'sensor.renault_r5_km_par_kwh');
+  const r5Kwh = rec(r5, 'eff_kwh_100km', 'sensor.renault_r5_kwh_100km');
+  const duplicate = rec(megane, 'obsolete', 'sensor.cloned_efficiency', 'eff_km_per_kwh');
+  const megBattery = renault('megane-device', 'sensor.renault_megane_soc', 'battery_level');
+  const megPlug = renault('megane-device', 'binary_sensor.prise_renommee', 'plug_status');
+  const megLight = renault('megane-device', 'button.megane_clignoter_renomme', 'flash_lights');
+  const r5Light = renault('r5-device', 'button.renault_r5_flash_lights', 'flash_lights');
+  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight];
+  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown'];
+  const states = Object.fromEntries(rows.map(({ entity_id }, i) => [entity_id, { entity_id, state: values[i], attributes: {} }]));
+  const config = { entry_id: megane, overrides: { battery: megBattery.entity_id, plug: megPlug.entity_id, light: megLight.entity_id } };
+
+  function render(options = {}, callWS = async () => rows, stateMap = states) {
+    fixture.replaceChildren();
+    const panel = document.createElement('renault-ev-center-panel');
+    panel._startVersionWatch = panel._checkVersion = () => {};
+    panel._toast = () => {};
+    // Keep the run deterministic even in a browser previously used for HA.
+    panel.setConfig({ name: 'Renault', wallbox: false,
+      image: '../custom_components/renault_ev_center/images/megane_etech.png', ...options });
+    panel._page = 'p1';
+    const events = [], calls = [];
+    panel.addEventListener('hass-more-info', (ev) => events.push(ev.detail.entityId));
+    fixture.append(panel);
+    panel.hass = {
+      states: stateMap, language: 'fr', locale: { language: 'fr' },
+      callWS, callService: (...args) => { calls.push(args); return Promise.resolve(); },
+    };
+    return { panel, events, calls };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const kpi = (panel, key) => panel.shadowRoot.querySelector(`button[data-more="${key}"]`);
+  function expectKpi(panel, key, value, entityId) {
+    const control = kpi(panel, key);
+    eq(panel._field(key), value, `${key} source value`);
+    eq(panel._historyTarget(key), entityId, `${key} history target`);
+    eq(control.disabled, !entityId, `${key} history availability`);
+    eq(control.querySelector('[data-f]').textContent, value === null ? '—' : panel._fmt(value, 2), `${key} rendered value`);
+  }
+
+  try {
+    for (const list of [rows, [...rows].reverse()]) {
+      const { panel, events, calls } = render(config, async () => list);
+      await settle();
+      expectKpi(panel, 'km_per_kwh', 5.45, megKm.entity_id);
+      expectKpi(panel, 'kwh_100', 18.36, megKwh.entity_id);
+      eq(panel._plugOn(), true, 'explicit renamed plug mapping');
+      for (let i = 0; i < 3; i++) panel._build();
+      for (const key of ['km_per_kwh', 'kwh_100']) kpi(panel, key).querySelector('b').click();
+      eq(events, [megKm.entity_id, megKwh.entity_id], 'one event per click after rebuilds');
+      const delegated = document.createElement('button');
+      delegated.dataset.mdel = '42';
+      panel.shadowRoot.querySelector('.app').append(delegated);
+      delegated.click();
+      panel.shadowRoot.querySelector('[data-cmd="flash"]').click();
+      eq(calls, [
+        ['renault_ev_center', 'delete_maintenance', { maintenance_id: 42 }],
+        ['button', 'press', { entity_id: megLight.entity_id }],
+      ], 'one delegated action and a correctly mapped unknown-state button');
+    }
+
+    {
+      const { panel } = render({ entry_id: r5 });
+      await settle();
+      expectKpi(panel, 'km_per_kwh', 7, r5Km.entity_id);
+      expectKpi(panel, 'kwh_100', 14.29, r5Kwh.entity_id);
+    }
+    {
+      const partial = { ...states, [megKm.entity_id]: { ...states[megKm.entity_id], state: 'unavailable' } };
+      const { panel, calls } = render({ entry_id: megane, overrides: { battery: megBattery.entity_id } }, async () => rows, partial);
+      await settle();
+      expectKpi(panel, 'km_per_kwh', 100 / 18.36, null);
+      expectKpi(panel, 'kwh_100', 18.36, megKwh.entity_id);
+      panel._cmd('flash', {});
+      eq(calls, [['button', 'press', { entity_id: megLight.entity_id }]], 'official fallback stays on the mapped device');
+    }
+    {
+      const { panel, calls } = render({ entry_id: megane, overrides: { battery: megBattery.entity_id, light: 'button.missing' } },
+        async () => rows.filter((e) => ![megKwh, megKm, duplicate].includes(e)));
+      await settle();
+      expectKpi(panel, 'km_per_kwh', null, null);
+      expectKpi(panel, 'kwh_100', null, null);
+      panel._cmd('flash', {});
+      panel._cmd('charge', {});
+      panel._cmd('wb_start', {});
+      eq(calls, [], 'no substitute for missing command mappings');
+    }
+    for (const callWS of [() => new Promise(() => {}), async () => { throw Error('registry not accessible'); }]) {
+      const { panel, calls } = render(config, callWS);
+      await settle();
+      expectKpi(panel, 'km_per_kwh', null, null);
+      panel.shadowRoot.querySelector('input[data-sw]').dispatchEvent(new Event('change', { bubbles: true }));
+      eq(calls, [], 'missing registry never generates an invalid service target');
+      eq(panel._field('batt'), 70, 'explicit mappings work without registry');
+    }
+    {
+      const { panel } = render({ name: 'Renault Mégane' });
+      await settle();
+      expectKpi(panel, 'km_per_kwh', 5.45, megKm.entity_id);
+      expectKpi(panel, 'kwh_100', 18.36, megKwh.entity_id);
+    }
+    {
+      const { panel } = render({}, async () => [megKm, r5Km]);
+      await settle();
+      expectKpi(panel, 'km_per_kwh', null, null);
+    }
+    {
+      const { panel } = render({ name: 'My renamed single-car card' }, async () => [megKm, megKwh]);
+      await settle();
+      expectKpi(panel, 'km_per_kwh', 5.45, megKm.entity_id);
+    }
+    render({ ...config, name: 'Mégane E-Tech' });
+    result.dataset.result = 'pass';
+    result.textContent = 'PASS: Renault dashboard regression tests';
+  } catch (error) {
+    result.dataset.result = 'fail';
+    result.textContent = error.stack;
+    console.error(error);
+  }
+})();
+</script>

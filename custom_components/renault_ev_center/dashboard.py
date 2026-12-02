@@ -15,9 +15,10 @@ from homeassistant.util import slugify as _ha_slugify
 from .const import DOMAIN, CONF_AC_BUTTON, CONF_CHARGE_START_BUTTON, CONF_CLIMATE_ENTITY
 from .const import (
     CONF_BATTERY_LEVEL, CONF_CHARGING_ENTITY, CONF_ODOMETER, CONF_RANGE,
-    CONF_LOCATION_ENTITY, CONF_LIGHT_ENTITY, CONF_HORN_ENTITY, CONF_WB_STOP_SWITCH,
+    CONF_LOCATION_ENTITY, CONF_LIGHT_ENTITY, CONF_HORN_ENTITY, CONF_PLUG_ENTITY,
+    CONF_WB_STOP_SWITCH,
     CONF_WB_POWER, CONF_WB_STATE, CONF_WB_SESSION_ENERGY, CONF_WB_TOTAL_ENERGY,
-    CONF_WB_MAX_CURRENT, CONF_WB_CHARGE_SWITCH,
+    CONF_WB_MAX_CURRENT, CONF_WB_CHARGE_SWITCH, CONF_WB_SESSION_TIME,
     CONF_WALLBOX_ENABLED, CONF_PROFILE,
 )
 
@@ -151,12 +152,14 @@ def car_image_url(entry: ConfigEntry) -> str:
 
 def _panel_view(name: str, image: str | None, overrides: dict[str, Any] | None = None,
                 version: str = "", opts_wb: bool = True,
-                opts_profile: str = "", image_fallback: str | None = None) -> dict[str, Any]:
+                opts_profile: str = "", image_fallback: str | None = None, *,
+                entry_id: str) -> dict[str, Any]:
     """Vista unica tipo panel: una sola card custom full-width."""
     card: dict[str, Any] = {
         "type": "custom:renault-ev-center-panel",
         "name": name,
         "car": slugify(name),
+        "entry_id": entry_id,
         "image": f"{IMG_URL}/custom.png",
         "version": version,
         # il pannello usa questi per nascondere le parti non attive (profilo base/pro)
@@ -310,13 +313,12 @@ async def async_setup_dashboard(hass: HomeAssistant, entry: ConfigEntry, name: s
     title = f"{name} EV Center"
     opts = {**entry.data, **entry.options}
     _ov = {
-        # entità scelte nel wizard: il pannello le usa PRIMA dei fallback _car(),
-        # che presumono che il device Renault ufficiale si chiami come l'entry
-        # (es. device `gy966mh` ≠ entry "Renault" → prima erano tutte vuote)
+        # Explicit source/command mappings chosen in the setup wizard.
         "battery": opts.get(CONF_BATTERY_LEVEL),
         "range": opts.get(CONF_RANGE),
         "odometer": opts.get(CONF_ODOMETER),
         "charging": opts.get(CONF_CHARGING_ENTITY),
+        "plug": opts.get(CONF_PLUG_ENTITY),
         "start_charge": opts.get(CONF_CHARGE_START_BUTTON),
         "ac_button": opts.get(CONF_AC_BUTTON),
         "climate": opts.get(CONF_CLIMATE_ENTITY),
@@ -326,6 +328,7 @@ async def async_setup_dashboard(hass: HomeAssistant, entry: ConfigEntry, name: s
         "wallbox_power": opts.get(CONF_WB_POWER),
         "wallbox_state": opts.get(CONF_WB_STATE),
         "wallbox_session_energy": opts.get(CONF_WB_SESSION_ENERGY),
+        "wallbox_session_time": opts.get(CONF_WB_SESSION_TIME),
         "wallbox_total_energy": opts.get(CONF_WB_TOTAL_ENERGY),
         "wallbox_max_current": opts.get(CONF_WB_MAX_CURRENT),
         "wb_charge_switch": opts.get(CONF_WB_CHARGE_SWITCH),
@@ -336,7 +339,8 @@ async def async_setup_dashboard(hass: HomeAssistant, entry: ConfigEntry, name: s
     model_img = car_image_url(entry)
     views = [_panel_view(name, custom_car_photo(hass) or model_img, overrides, version,
                          bool(opts.get(CONF_WALLBOX_ENABLED, True)),
-                         str(opts.get(CONF_PROFILE) or ""), model_img)]
+                         str(opts.get(CONF_PROFILE) or ""), model_img,
+                         entry_id=entry.entry_id)]
 
     async def piano_b() -> None:
         path = await hass.async_add_executor_job(_export_yaml_fallback, hass, name, views)

@@ -66,7 +66,12 @@ et/ou **« € dépensés avant »** (voir §4.2 — sinon les économies parais
 
 Si vous avez coché **Créer le tableau de bord automatiquement**, il apparaît seul dans la barre latérale (panneau 3D
 avec les 11 vues). Sinon — ou s'il a été supprimé — lancez le service `renault_ev_center.create_dashboard`
-(Outils développeur → Actions) : il reconstruit le panneau **avec le bon préfixe d'entités**, sans YAML manuel.
+(Outils développeur → Actions) : il reconstruit les panneaux des véhicules configurés en les liant à leur entrée Renault EV Center. Sauvegardez d'abord vos modifications éventuelles : cette action régénère les vues.
+
+Pour une carte `custom:renault-ev-center-panel` configurée en YAML, reprenez le champ `entry_id`
+de la carte générée du véhicule (éditeur de configuration brute du tableau de bord).
+Sans `entry_id`, un ancien panneau peut se lier à une entrée reconnue sans ambiguïté ; sinon,
+il affiche uniquement les données des entités explicitement renseignées dans `overrides`.
 
 > ⚠️ Les fichiers YAML de [`dashboards/`](../dashboards/) sont **obsolètes** : ils codent en dur
 > le préfixe `sensor.renault_` et cassent donc toute voiture qui ne s'appelle pas

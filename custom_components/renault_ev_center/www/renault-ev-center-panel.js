@@ -3691,6 +3691,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._cfg = {
       name,
       car: config.car || this._slug(name),
+      entryId: config.entry_id || null,
       image: config.image || "/renault_ev_center/images/custom.png",
       imageFallback: config.imageFallback || "",
       notify: config.notify || "",
@@ -3704,10 +3705,10 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._mode = localStorage.getItem("rec_panel_mode") || "dark";
     this._built = false;
     this._raf = null;
-    this._regM = null;        // unique_id/translation_key -> entity_id (registro)
-    this._regOwn = null;      // stessa mappa limitata alla famiglia di questa card
+    this._regKeys = null;
+    this._regNames = null;
+    this._carRows = [];
     this._regAsked = false;
-    this._regPfx = null;
     // SOLO ORA: queste usano this._cfg, quindi vanno dopo la sua assegnazione
     this._checkVersion(config.version);
     this._startVersionWatch();
@@ -3783,15 +3784,17 @@ class RenaultEvCenterPanel extends HTMLElement {
     }
     return null;
   }
-  /** prima ENTITÀ tra i candidati, ignorando lo stato: i `button.` sono sempre "unknown" */
-  _cmdEnt(...cands) {
-    for (const c of cands) {
-      const id = typeof c === "string" ? c : null;
-      if (!id) continue;
-      const s = this._hass.states[id];
-      if (s) return s;
+  _cmdEnt(...ids) {
+    for (const id of ids) {
+      const s = id && this._hass.states[id];
+      // HA buttons can be "unknown" until the first press.
+      if (s && s.state !== "unavailable") return s;
     }
     return null;
+  }
+  _carCommand(keys, ...fallbacks) {
+    const mapped = keys.map((k) => this._ov(k)).filter(Boolean);
+    return this._cmdEnt(...(mapped.length ? mapped : fallbacks));
   }
   _num(...cands) {
     const s = this._st(...cands);
@@ -3873,114 +3876,73 @@ class RenaultEvCenterPanel extends HTMLElement {
   }
 
   /** id entità integrazione: sensor.<slug>_<rest> */
-  /** Prefisso REALE delle entità dell'integrazione (es. "sensor.renault_scenic").
-   *  Se il nome scritto nella card non combacia (entry rinominata, slug diverso,
-   *  card ritocata a mano) i sensori NON si trovano: lo scopriamo dal registro
-   *  invece di indovinare. Se ci sono piu' famiglie (orfani di una entry
-   *  cancellata) vince quella con le entità vive; a parità nessuna -> niente
-   *  scelte a caso. */
-  _pfx() {
-    if (this._regPfx) return this._regPfx;      // dal registro: lingua-indipendente
-    if (this._pfxV && Date.now() - this._pfxT < 30000) return this._pfxV;
-    const suff = "_tagliandi";           // ancoraggio: questo sensore esiste sempre
-    const vivi = new Map();
-    for (const id of Object.keys(this._hass.states)) {
-      if (id.startsWith("sensor.") && id.endsWith(suff)) {
-        const st = this._hass.states[id];
-        const vivo = st && st.state !== "unavailable" && st.state !== "unknown" ? 1 : 0;
-        vivi.set(id.slice(0, -suff.length), vivo);
-      }
-    }
-    let best = null, bestN = 0, pari = false;
-    for (const [p, n] of vivi) {
-      if (n > bestN) { best = p; bestN = n; pari = false; }
-      else if (n === bestN && p !== best) pari = true;
-    }
-    this._pfxV = bestN > 0 && !pari ? best : null;
-    this._pfxT = Date.now();
-    return this._pfxV;
-  }
-
-  /** Mappa degli id vera dal registro entità: serve perché HA crea gli entity_id
-   *  dal nome TRADOTTO (sensor.<dispositivo>_last_charge su UI inglese), quindi
-   *  costruirli a mano funziona solo in italiano. Una chiamata per caricamento. */
-  _loadReg() {
-    if (this._regAsked || !this._hass || !this._hass.callWS) return;
+  /** Resolve ownership before looking at state. An unavailable entity does not
+   *  make an entity from another entry a valid replacement. */
+  async _loadReg() {
+    if (this._regAsked || !this._cfg || !this._hass?.callWS) return;
     this._regAsked = true;
-    const nm = this._slug(this._cfg.name);
-    const cm = this._slug(this._cfg.car);
-    // mappa LIMITATA a questa card: con piu' entry la mappa globale
-    // translation_key -> entity_id è ambigua e entrambe le auto
-    // risolvono sullo stesso sensore
-    const own = (id) => {
-      const rest = String(id).slice(String(id).indexOf(".") + 1);
-      return rest === nm || rest.startsWith(nm + "_") || rest === cm || rest.startsWith(cm + "_");
-    };
-    Promise.resolve(this._hass.callWS({ type: "config/entity_registry/list" })).then((list) => {
-      const m = {};
-      const mo = {};
-      const put = (k, id) => { m[k] = id; if (own(id)) mo[k] = id; };
-      let pfx = null;
-      for (const e of (list || [])) {
-        if (!e || e.platform !== "renault_ev_center" || !e.entity_id) continue;
-        const dom = String(e.entity_id).split(".")[0];
-        if (e.translation_key) put(`${dom}:${e.translation_key}`, e.entity_id);
-        if (e.unique_id) put(`${dom}:${String(e.unique_id).replace(/^[^_]+_/, "")}`, e.entity_id);
-        if (dom === "sensor") {
-          const p = String(e.entity_id);
-          if (pfx === null) pfx = p;
-          else {
-            let i = 0;
-            while (i < pfx.length && i < p.length && pfx[i] === p[i]) i++;
-            pfx = pfx.slice(0, i);
-          }
-        }
-      }
-      this._regM = m;
-      this._regOwn = mo;
-      if (pfx) {
-        const j = pfx.lastIndexOf("_");          // via la coda: resta "sensor.<prefisso>"
-        pfx = j > 8 ? pfx.slice(0, j) : null;
-      }
-      this._regPfx = pfx;
-      this._built = false;                       // ricalcola i campi con gli id veri
-      try { this._build(); this._translateDom(); } catch (e) { this._showError(e); }
-    }).catch(() => { this._regM = null; });
-  }
-  /** entity_id dal registro per dominio + chiave (translation_key o unique_id) */
-  _regId(dom, key) {
-    const m = this._regM;
-    if (!m || !key) return null;
-    const k1 = `${dom}:${key}`;
-    const k2 = `${dom}:${REG_ALIAS[key] || ""}`;
-    // prefisso comune nullo = piu' famiglie (piu' auto): la mappa globale è
-    // ambigua, vale prima quella della card. Se la card e' stata rinominata e la
-    // mappa propria non ha la chiave si ricade sulla globale (comportamento di
-    // sempre) invece di mostrare "-".
-    if (this._regPfx === null && this._regOwn) {
-      const r = this._regOwn[k1] || this._regOwn[k2];
-      if (r) return r;
+    const cfg = this._cfg;
+    let list;
+    try {
+      list = await this._hass.callWS({ type: "config/entity_registry/list" });
+    } catch {
+      return; // Keep explicit mappings; never guess from hass.states.
     }
-    return m[k1] || m[k2] || null;
-  }
+    if (cfg !== this._cfg || !Array.isArray(list)) return;
 
-  /** id entita integrazione: <dom>.<slug(name)>_<rest>, o il prefisso REALE se non esiste */
-  _eid(dom, rest) {
-    const d = `${dom}.${this._slug(this._cfg.name)}_${rest}`;
-    const st = this._hass ? this._hass.states : null;
-    if (!st) return d;
-    const cur = st[d];
-    // entita col nome della card VIVA: è quella giusta (niente sorprese)
-    if (cur && cur.state !== "unavailable" && cur.state !== "unknown") return d;
-    // id "italiano" assente (UI in un'altra lingua): lo dice il registro
-    const rid = this._regId(dom, rest);
-    if (rid) return rid;
-    // altrimenti vince la famiglia REALE di _pfx(). NB: `rest` qui può essere un
-    // PREFISSO (es. "risparmio_totale_vs"), non un id completo: si restituisce il
-    // prefisso senza pretendere che l'id esista già, altrimenti la ricerca per
-    // prefisso (_sensorByPrefix) cade sul nome della card e i risparmi spariscono.
-    const p = this._pfx();
-    return p ? `${dom}.${p.split(".")[1]}_${rest}` : d;
+    const rows = list.filter((e) => e?.entity_id);
+    const rec = rows.filter((e) => e.platform === "renault_ev_center" && e.config_entry_id);
+    let entry = cfg.entryId;
+    if (!entry) {
+      // Legacy/manual cards: exact name evidence first, then a single-entry
+      // installation. A shared prefix is not an ownership signal.
+      const ids = new Set(rec.map((e) => e.config_entry_id));
+      const names = new Set([this._slug(cfg.car), this._slug(cfg.name)]);
+      const matches = new Set(rec.filter((e) => {
+        const part = e.entity_id.split(".")[1];
+        const suffixes = [e.original_name, e.translation_key,
+          e.unique_id?.startsWith(e.config_entry_id + "_") ? e.unique_id.slice(e.config_entry_id.length + 1) : null].filter(Boolean);
+        return [...names].some((n) => suffixes.some((s) => part === `${n}_${this._slug(s)}`));
+      }).map((e) => e.config_entry_id));
+      if (matches.size === 1) [entry] = matches;
+      else if (ids.size === 1) [entry] = ids;
+    }
+
+    const unique = new Map(), translated = new Map(), names = new Map();
+    const put = (map, key, id) => {
+      if (!map.has(key)) map.set(key, id);
+      else if (map.get(key) !== id) map.set(key, null); // Ambiguous within this entry
+    };
+    for (const e of rec) {
+      if (e.config_entry_id !== entry || e.disabled_by) continue;
+      const id = e.entity_id, dom = id.split(".")[0];
+      if (e.unique_id?.startsWith(entry + "_")) put(unique, `${dom}:${e.unique_id.slice(entry.length + 1)}`, id);
+      if (e.translation_key) put(translated, `${dom}:${e.translation_key}`, id);
+      if (e.original_name) put(names, `${dom}:${this._slug(e.original_name)}`, id);
+    }
+    this._regKeys = new Map([...translated, ...unique]);
+    this._regNames = names;
+
+    // One official Renault config entry may contain several vehicles. Only
+    // use a device whose identity is supported by explicit vehicle mappings.
+    const mapped = new Set(["battery", "range", "odometer", "charging", "plug",
+      "location", "climate", "ac_button", "start_charge", "light", "horn",
+      "horn_button", "flash_button"].map((k) => cfg.overrides[k]).filter(Boolean));
+    const official = rows.filter((e) => e.platform === "renault" && e.device_id);
+    const devices = new Set(official.filter((e) => mapped.has(e.entity_id)).map((e) => e.device_id));
+    const [device] = devices;
+    this._carRows = devices.size === 1
+      ? official.filter((e) => e.device_id === device && !e.disabled_by) : [];
+
+    this._built = false;
+    try { this._build(); this._translateDom(); } catch (e) { this._showError(e); }
+  }
+  _eid(dom, key) {
+    const direct = `${dom}:${key}`;
+    const alias = REG_ALIAS[key];
+    return this._regKeys?.get(direct)
+      || (alias && this._regKeys?.get(`${dom}:${alias}`))
+      || this._regNames?.get(direct) || null;
   }
   _sid(rest) { return this._eid("sensor", rest); }
   _nid(rest) { return this._eid("number", rest); }
@@ -3988,31 +3950,12 @@ class RenaultEvCenterPanel extends HTMLElement {
   _swid(rest) { return this._eid("switch", rest); }
   _tid(rest) { return this._eid("time", rest); }
   _selid(rest) { return this._eid("select", rest); }
-  _car(dom, rest) {
-    const sfx = rest ? "_" + rest : "";
-    const cands = [
-      `${dom}.${this._slug(this._cfg.car)}${sfx}`,
-      `${dom}.${this._slug(this._cfg.name)}${sfx}`,
-    ];
-    const st = this._hass ? this._hass.states : null;
-    if (!st) return cands[0];
-    // vince la prima VIVA: un'omonima morta (orfana di una entry cancellata) non
-    // deve rubare il posto (era il caso del device_tracker senza lat/lon -> mappa
-    // vuota ed errore "Expected value to be of type string")
-    const vivo = (id) => { const s = st[id]; return !!s && s.state !== "unavailable" && s.state !== "unknown"; };
-    for (const c of cands) if (vivo(c)) return c;
-    // device Renault ufficiale: prima entita VIVA di quel dominio che finisce con
-    // _<rest> e NON appartiene a questa integrazione (prefisso gia' scartato)
-    if (rest) {
-      const mine = (this._pfx() || "").split(".")[1];
-      for (const id of Object.keys(st)) {
-        if (!id.startsWith(dom + ".") || !id.endsWith(sfx)) continue;
-        const base = id.slice(dom.length + 1, -sfx.length);
-        if (mine && base === mine) continue;
-        if (vivo(id)) return id;
-      }
-    }
-    return cands.find((c) => st[c]) || cands[0];
+  _car(dom, key) {
+    const rows = this._carRows.filter((e) => e.entity_id.startsWith(dom + "."));
+    const matches = key ? rows.filter((e) => e.translation_key === key
+      || (e.original_name && this._slug(e.original_name) === key)
+      || e.entity_id.endsWith("_" + key)) : rows;
+    return matches.length === 1 ? matches[0].entity_id : null;
   }
 
   /** chiamata servizio con toast di conferma */
@@ -4030,87 +3973,112 @@ class RenaultEvCenterPanel extends HTMLElement {
   }
 
   // ------------------------------------------------------------- campi dati
-  /** primo stato (opz. filtrato per dominio) la cui entity_id contiene tutte le parole */
-  _findState(domain, ...words) {
-    for (const id of Object.keys(this._hass.states)) {
-      if (domain && !id.startsWith(domain + ".")) continue;
-      const low = id.toLowerCase();
-      if (words.every((w) => low.includes(w))) return this._hass.states[id];
+  _numericReading(ids, transform = (v) => v) {
+    for (const id of ids) {
+      const n = this._num(id);
+      if (n === null) continue;
+      const value = transform(n);
+      if (Number.isFinite(value)) return { value, entityId: id };
     }
     return null;
   }
+
+  /** The value and the history target come from the same entity.
+   *  Calculated fallbacks deliberately have no history target. */
+  _reading(k) {
+    const sid = (key) => this._sid(key);
+    const positive = (v) => v > 0 ? v : null;
+    const direct = (ids, transform) => this._numericReading(ids, transform);
+    const result = (value) => ({ value, entityId: null });
+    const today = () => this._list(sid("percorrenza"))
+      .find((x) => this._slug(String(x.nome ?? "")) === "oggi");
+    switch (k) {
+      case "km_per_kwh": {
+        const r = direct([sid("km_per_kwh")], positive);
+        if (r) return r;
+        const v = this._reading("kwh_100").value;
+        return result(v > 0 ? 100 / v : null);
+      }
+      case "kwh_100": {
+        const r = direct([sid("kwh_per_100km")], positive);
+        if (r) return r;
+        const pct = this._num(sid("batteria_per_100km"));
+        return result(pct > 0 ? pct * (parseFloat(this._cfg.capacity) || 60) / 100 : null);
+      }
+      case "km_oggi": {
+        const r = direct([sid("km_giornalieri")]);
+        if (r?.value > 0) return r;
+        const v = parseFloat(today()?.km);
+        return (v > 0 ? result(v) : direct([sid("km_oggi_trip")])) || r || result(null);
+      }
+      case "kwh_oggi_k": {
+        const row = today();
+        const v = parseFloat(row?.usati);
+        if (v > 0) return result(v);
+        const r = direct([sid("battery_energy_daily_discharge"), sid("kwh_usati_giorno"), sid("kwh_oggi")], Math.abs);
+        if (r?.value > 0.05) return r;
+        const pct = parseFloat(row?.pct);
+        return pct > 0 ? result(pct / 100 * (parseFloat(this._cfg.capacity) || 60)) : r || result(null);
+      }
+      case "drain": {
+        const r = direct([sid("batteria_scaricata_oggi"), sid("battery_perc_giorno_discharge")],
+          (v) => Math.round(Math.abs(v) * 10) / 10);
+        if (r?.value > 0) return r;
+        const pct = parseFloat(today()?.pct);
+        if (pct > 0) return result(pct);
+        const kwh = this._reading("kwh_oggi_k").value;
+        const cap = this._num(this._nid("capacita_batteria")) || parseFloat(this._cfg.capacity) || 60;
+        return kwh > 0 && cap > 0 ? result(kwh / cap * 100) : r || result(null);
+      }
+      default: return result(null);
+    }
+  }
+
+  _location() {
+    return this._st(this._ov("location"), this._eid("device_tracker", "posizione"),
+      this._car("device_tracker", "location"), this._car("device_tracker", ""));
+  }
   _field(k) {
-    const n = this._slug(this._cfg.name);
-    const c = this._cfg.car;
     const S = this;
     switch (k) {
       // Panoramica
-      // Gli override hanno PRIORITÀ ma NON cortocircuiano: se l'entità mappata
-      // è sparita/rinominata si cade sui fallback invece di mostrare "-".
       case "batt": return S._num(S._ov("battery"), S._car("sensor", "battery"), S._car("sensor", "battery_level"), S._sid("batteria"));
       case "range": return S._num(S._ov("range"), S._car("sensor", "range_electric"), S._car("sensor", "battery_autonomy"), S._sid("autonomia_della_batteria"));
       case "odo": return S._num(S._ov("odometer"), S._car("sensor", "odometer"), S._sid("chilometraggio"));
       case "loc": {
-        const s = S._st(S._ov("location"), S._car("device_tracker", "location"), S._sid("posizione"));
+        const s = S._location();
         return s ? (s.attributes.friendly_name || s.state) : null;
       }
-      case "charging": return S._st(S._ov("charging"), S._bid("in_carica"), S._sid("stato_di_carica"), S._sid("stato_ricarica_attuale"), S._car("sensor", "battery_state"), S._car("sensor", "charging_mode"), `binary_sensor.wallbox_${c}`);
-      case "plug": return S._st(S._car("binary_sensor", "plug_status"), S._car("binary_sensor", "plugged_in"), S._sid("stato_della_spina"), `binary_sensor.wallbox_${c}`);
+      case "charging": return S._ov("charging") ? S._st(S._ov("charging")) :
+        S._st(S._car("binary_sensor", "charging"), S._car("sensor", "charging_status"), S._bid("in_carica"));
+      case "plug": return S._ov("plug") ? S._st(S._ov("plug")) :
+        S._st(S._car("binary_sensor", "plug_status"), S._car("binary_sensor", "plugged_in"), S._car("sensor", "plug_status"));
       case "batt_kwh": return S._num(S._sid("batteria_kwh_disponibili"), S._car("sensor", "battery_remaining_capacity"), S._car("sensor", "battery_available_energy"));
-      case "km_oggi": {
-        // priorità all'ODOMETRO (delta km giornaliero): è il dato reale dell'auto.
-        // I km dei viaggi possono essere meno (trip non ancora chiusi).
-        const odo = S._num(S._sid("km_giornalieri"), "sensor.km_giornalieri", "sensor.megane_km_giornalieri");
-        if (odo !== null && odo > 0) return odo;
-        const rows = S._list(S._sid("percorrenza"));
-        const r = rows.find((x) => S._slug(String(x.nome ?? "")) === "oggi");
-        const v = r ? (parseFloat(r.km) || 0) : null;
-        if (v !== null && v > 0) return v;
-        return S._num(S._sid("km_oggi_trip"));
-      }
-      case "kwh_oggi_k": {
-        const rows = S._list(S._sid("percorrenza"));
-        const r = rows.find((x) => S._slug(String(x.nome ?? "")) === "oggi");
-        const v = r ? (parseFloat(r.usati) || 0) : null;
-        if (v !== null && v > 0) return v;
-        const m = S._num(S._sid("battery_energy_daily_discharge"), "sensor.megane_battery_energy_daily_discharge", S._sid("kwh_usati_giorno"), S._sid("kwh_oggi"));
-        if (m !== null && Math.abs(m) > 0.05) return Math.abs(m);
-        const pct = r ? (parseFloat(r.pct) || 0) : 0;
-        if (pct > 0) return Math.round(pct / 100 * (parseFloat(S._cfg.capacity) || 60) * 100) / 100;
-        return m === null ? null : Math.abs(m);
-      }
-      case "km_per_kwh": {
-        const k = S._num(S._sid("km_per_kwh"), "sensor.megane_km_per_kwh");
-        if (k !== null && k > 0) return k;
-        const e = S._field("kwh_100");
-        return (typeof e === "number" && e > 0) ? 100 / e : null;
-      }
-      case "kwh_100": {
-        const e = S._num(S._sid("kwh_per_100km"), S._sid("kwh_per_100_km"), "sensor.megane_kwh_per_100_km");
-        if (e !== null && e > 0) return e;
-        const b = S._num("sensor.megane_batteria_per_100_km");
-        return (b === null || b <= 0) ? e : b * (parseFloat(S._cfg.capacity) || 60) / 100;
-      }
-      case "kwh_tot": return S._num(S._sid("kwh_totali_consumati"), "sensor.megane_kwh_totali");
+      case "km_oggi":
+      case "kwh_oggi_k":
+      case "km_per_kwh":
+      case "kwh_100":
+      case "drain": return S._reading(k).value;
+      case "kwh_tot": return S._num(S._sid("kwh_totali_consumati"));
       case "stat_km_tot": { const s = S._st(S._sid("statistiche_viaggi")); return s ? S._attrAny(s, ["km_totali"]) : null; }
       case "stat_n_trip": { const s = S._st(S._sid("statistiche_viaggi")); return s ? S._attrAny(s, ["totale_viaggi", "n_trip"]) : null; }
       case "stat_eff": { const s = S._st(S._sid("statistiche_viaggi")); return s ? S._attrAny(s, ["efficienza_media", "kwh_per_100km"]) : null; }
-      case "costo_km": return S._num(S._sid("costo_per_km"), "sensor.costo_per_km_megane");
+      case "costo_km": return S._num(S._sid("costo_per_km"));
       case "costo_100": {
-        const c100 = S._num(S._sid("costo_per_100_km"), "sensor.costo_per_100_km_megane");
+        const c100 = S._num(S._sid("costo_per_100_km"));
         if (c100 !== null && c100 > 0) return c100;
         const k = S._field("costo_km");
         return (typeof k === "number" && k > 0) ? k * 100 : c100;
       }
       case "risp_netto_tot": {
-        const s = S._sensorByPrefix("risparmio_totale_vs");
+        const s = S._ownSensor("risparmio_totale");
         const a = s && s.attributes ? s.attributes : null;
         const di = a && a.da_installazione;
         if (a && a.install_odometer === 0 && di && typeof di.differenza === "number") return di.differenza;
         const vs = [S._field("risp_tot"), S._field("risp_tagliandi"), S._field("risp_bollo")].filter((v) => typeof v === "number");
         return vs.length ? vs.reduce((a, v) => a + v, 0) : null;
       }
-      case "ricarica_oggi_pct": return S._num(S._sid("batteria_caricata_oggi"), S._sid("battery_perc_giorno_charge"), "sensor.megane_battery_perc_giorno_charge");
+      case "ricarica_oggi_pct": return S._num(S._sid("batteria_caricata_oggi"), S._sid("battery_perc_giorno_charge"));
       case "risp_tot": {
         const rv = S._rispNum("totale");
         if (rv !== null) return rv;
@@ -4136,7 +4104,7 @@ class RenaultEvCenterPanel extends HTMLElement {
         const rs = S._list(S._sid("lista_ricariche"));
         const r = rs[0];
         if (r) return `${this._d(r.data ?? r.giorno)}${r.ora_inizio ? " · " + r.ora_inizio : ""}`;
-        const s = S._st(S._sid("ultima_data_ricarica"), "sensor.ultima_data_ricarica_megane", "sensor.ultima_ricarica");
+        const s = S._st(S._sid("ultima_ricarica"));
         return s ? S._txt(s) : null;
       }
       case "batt_ult_pct": {
@@ -4144,31 +4112,31 @@ class RenaultEvCenterPanel extends HTMLElement {
         const a = r ? (r.soc_start ?? r.soc_inizio ?? r.inizio ?? r.start ?? null) : null;
         const b = r ? (r.soc_end ?? r.soc_fine ?? r.fine ?? r.end ?? null) : null;
         if (a !== null && b !== null) return `${Math.round(a)}% → ${Math.round(b)}%`;
-        const start = S._num(S._sid("soc_inizio_carica"), "sensor.megane_soc_inizio_carica");
-        const delta = S._num(S._sid("ultima_ricarica_delta_batteria"), "sensor.ultima_ricarica_delta_batteria");
+        const start = S._num(S._sid("soc_inizio_carica"));
+        const delta = S._num(S._sid("delta_ultima_carica"));
         return (start === null || delta === null) ? null : `${Math.round(start)}% → ${Math.round(Math.min(100, start + Math.abs(delta)))}%`;
       }
-      case "kwh_oggi_wb": return S._num("sensor.megane_battery_energy_daily_charge", S._sid("battery_energy_daily_charge"), S._sid("energia_caricata_giornaliera"), S._sid("wb_energy_oggi"), S._sid("ricariche_oggi"));
-      case "kwh_sett_wb": return S._num(S._sid("energia_caricata_settimanale"), S._sid("wb_energy_settimana"), S._sid("ricariche_settimana"), "sensor.megane_battery_energy_weekly_charge");
-      case "kwh_mese_wb": return S._num(S._sid("energia_caricata_mensile"), S._sid("wb_energy_mese"), S._sid("ricariche_mese"), "sensor.megane_battery_energy_monthly_charge");
-      case "kwh_anno_wb": return S._num(S._sid("energia_caricata_annuale"), S._sid("wb_energy_anno"), S._sid("ricariche_anno"), "sensor.megane_battery_energy_yearly_charge");
-      case "costo_oggi": return S._num(S._sid("costo_ricarica_giornaliero"), S._sid("costo_ricarica_oggi"), "sensor.costo_ricarica_oggi");
-      case "costo_sett": return S._num(S._sid("costo_ricarica_settimanale"), S._sid("costo_ricarica_settimana"), "sensor.costo_ricarica_settimana");
-      case "costo_mese": return S._num(S._sid("costo_ricarica_mensile"), S._sid("costo_ricarica_mese"), "sensor.costo_ricarica_mese");
-      case "costo_anno": return S._num(S._sid("costo_ricarica_annuale"), S._sid("costo_ricarica_anno"), "sensor.costo_ricarica_anno");
+      case "kwh_oggi_wb": return S._num(S._sid("battery_energy_daily_charge"), S._sid("energia_caricata_giornaliera"), S._sid("wb_energy_oggi"), S._sid("ricariche_oggi"));
+      case "kwh_sett_wb": return S._num(S._sid("energia_caricata_settimanale"), S._sid("wb_energy_settimana"), S._sid("ricariche_settimana"));
+      case "kwh_mese_wb": return S._num(S._sid("energia_caricata_mensile"), S._sid("wb_energy_mese"), S._sid("ricariche_mese"));
+      case "kwh_anno_wb": return S._num(S._sid("energia_caricata_annuale"), S._sid("wb_energy_anno"), S._sid("ricariche_anno"));
+      case "costo_oggi": return S._num(S._sid("costo_ricarica_giornaliero"), S._sid("costo_ricarica_oggi"));
+      case "costo_sett": return S._num(S._sid("costo_ricarica_settimanale"), S._sid("costo_ricarica_settimana"));
+      case "costo_mese": return S._num(S._sid("costo_ricarica_mensile"), S._sid("costo_ricarica_mese"));
+      case "costo_anno": return S._num(S._sid("costo_ricarica_annuale"), S._sid("costo_ricarica_anno"));
       case "lista_ric": return S._list(S._sid("lista_ricariche"));
-      case "wb_potenza": return S._kwS(S._st(S._sid("wallbox_potenza")));
-      case "tipo_ric": return S._st(S._sid("tipo_ricarica_attuale"), "sensor.megane_charger_type", "sensor.megane_charging_mode");
+      case "wb_potenza": return S._kwS(S._st(S._sid("wallbox_potenza"), S._car("sensor", "battery_charger_power")));
+      case "tipo_ric": return S._st(S._sid("tipo_ricarica_attuale"), S._car("sensor", "charger_type"));
       case "tempo_ric": return S._st(S._sid("tempo_ricarica_stimato"), S._car("sensor", "remaining_charge_time"));
-      case "ora_compl": return S._st(S._sid("ora_completamento_ricarica"), "sensor.ora_completamento_ricarica", S._car("sensor", "remaining_charge_time"));
-      case "costo_corr": return S._num(S._sid("costo_ricarica_corrente_stimato"), "sensor.costo_ricarica_corrente_stimato");
+      case "ora_compl": return S._st(S._sid("ora_completamento_ricarica"));
+      case "costo_corr": return S._num(S._sid("costo_ricarica_corrente_stimato"));
       // Statistiche
       case "stats": return S._st(S._sid("statistiche_viaggi"));
       case "percorrenza": return S._st(S._sid("percorrenza"));
       case "storico": return S._list(S._sid("storico_giornaliero"));
-      case "energia_casa": return S._num(S._sid("energia_caricata_casa_totale"), "sensor.megane_battery_energy_total_charge");
-      case "fv_tot": return S._num(S._sid("energia_caricata_fotovoltaico_totale"), "sensor.energia_caricata_fotovoltaico_totale");
-      case "fv_mese": return S._num(S._sid("ricaricato_fotovoltaico_mese"), "sensor.energia_caricata_fotovoltaico_mensile");
+      case "energia_casa": return S._num(S._sid("energia_caricata_casa_totale"));
+      case "fv_tot": return S._num(S._sid("energia_caricata_fotovoltaico_totale"));
+      case "fv_mese": return S._num(S._sid("ricaricato_fotovoltaico_mese"));
       // Salute
       case "cap_nom": {
         const n = S._field("n_capacity");
@@ -4180,15 +4148,15 @@ class RenaultEvCenterPanel extends HTMLElement {
         const nom = S._field("cap_nom");
         const n = (typeof nom === "number") ? nom : null;
         // SOH UFFICIALE della concessionaria PRIMA, poi quello stimato dalle cariche
-        const soh = S._num(S._nid("soh_ufficiale"), S._sid("soh_stimato"), "sensor.megane_soh_stimato");
+        const soh = S._num(S._nid("soh_ufficiale"), S._sid("soh_stimato"));
         return (n !== null && soh !== null && soh > 0) ? Math.round(n * soh / 100 * 10) / 10 : null;
       }
-      case "soh_off": return S._num(S._nid("soh_ufficiale"), "sensor.megane_soh_ufficiale");
-      case "soh_est": return S._num(S._sid("soh_stimato"), "sensor.megane_soh_stimato");
-      case "kwh_1pct": return S._num(S._sid("kwh_per_1_batteria"), S._sid("kwh_per_1pct"), "sensor.megane_kwh_per_1");
-      case "eff_ric": return S._num(S._sid("efficienza_ricarica"), "sensor.megane_efficienza");
+      case "soh_off": return S._num(S._nid("soh_ufficiale"));
+      case "soh_est": return S._num(S._sid("soh_stimato"));
+      case "kwh_1pct": return S._num(S._sid("kwh_per_1_batteria"), S._sid("kwh_per_1pct"));
+      case "eff_ric": return S._num(S._sid("efficienza_ricarica"));
       case "perdite": return S._st(S._sid("perdite_ultima_ricarica"));
-      case "batt_ult": return S._num(S._sid("energia_batteria_ultima_ricarica"), S._sid("energia_teorica_sessione"), "sensor.megane_energia_teorica_sessione");
+      case "batt_ult": return S._num(S._sid("energia_batteria_ultima_ricarica"), S._sid("energia_teorica_sessione"));
       // costo della ULTIMA ricarica (record), non quello stimato della carica in corso:
       // a carica finita costo_stimato = needed_kwh * prezzo = 0 e il box mostrava 0 €
       case "costo_ult": {
@@ -4196,7 +4164,7 @@ class RenaultEvCenterPanel extends HTMLElement {
         const v = s ? S._attrAny(s, ["costo"]) : null;
         const n = v === null || v === undefined ? NaN : parseFloat(v);
         if (!isNaN(n)) return n;
-        return S._num(S._sid("costo_ricarica_corrente_stimato"), "sensor.costo_ricarica_corrente_stimato");
+        return S._num(S._sid("costo_ricarica_corrente_stimato"));
       }
       case "rete_ult": { const s = S._st(S._sid("energia_batteria_ultima_ricarica")); const v = s ? S._attrAny(s, ["dalla_rete_kwh"]) : null; return v === null ? S._num(S._sid("ultima_ricarica")) : parseFloat(v); }
       case "dispersa_ult": { const s = S._st(S._sid("energia_batteria_ultima_ricarica")); const v = s ? S._attrAny(s, ["dispersa_kwh"]) : null; return v === null ? null : parseFloat(v); }
@@ -4213,29 +4181,15 @@ class RenaultEvCenterPanel extends HTMLElement {
       case "risp_anno": { const v = S._rispNum("anno"); return v !== null ? v : S._rispKm(S._num(S._sid("km_annuali")), S._num(S._sid("costo_ricarica_annuale"), S._sid("costo_ricarica_anno"))); }
       case "spesa_teorica": {
         if (S._ov("spesa_teorica")) return S._num(S._ov("spesa_teorica"));
-        const st = S._sensorByPrefix("risparmio_totale_vs");
+        const st = S._ownSensor("risparmio_totale");
         const tt = st ? S._attrAny(st, ["termica_totale"]) : null;
         if (tt !== null) return tt;
         return S._spesaTeo(S._field("odo"));
       }
-      case "costo_ric_tot": { const v = S._num(S._sid("costo_ricarica_totale")); if (v) return v; const st = S._sensorByPrefix("risparmio_totale_vs"); const e = st ? S._attrAny(st, ["elettrico_totale"]) : null; if (e !== null && e !== undefined && e !== 0) return e; return v === 0 ? 0 : (S._ov("costo_ric_tot") ? S._num(S._ov("costo_ric_tot")) : null); }
+      case "costo_ric_tot": { const v = S._num(S._sid("costo_ricarica_totale")); if (v) return v; const st = S._ownSensor("risparmio_totale"); const e = st ? S._attrAny(st, ["elettrico_totale"]) : null; if (e !== null && e !== undefined && e !== 0) return e; return v === 0 ? 0 : (S._ov("costo_ric_tot") ? S._num(S._ov("costo_ric_tot")) : null); }
       // Extra
-      case "drain": {
-        // % consumata oggi = SoC reale della batteria (delta %). È il consumo effettivo:
-        // il calcolo dai kWh dei viaggi sbaglia sui tragitti corti.
-        const v = S._num(S._sid("batteria_scaricata_oggi"), S._sid("battery_perc_giorno_discharge"), "sensor.megane_battery_perc_giorno_discharge");
-        if (v !== null && Math.abs(v) > 0) return Math.round(Math.abs(v) * 10) / 10;
-        const rows = S._list(S._sid("percorrenza"));
-        const r = rows.find((x) => S._slug(String(x.nome ?? "")) === "oggi");
-        const p = r ? (parseFloat(r.pct) || 0) : 0;
-        if (p > 0) return Math.round(p * 10) / 10;
-        const kwh = S._field("kwh_oggi_k");
-        const cap = S._num(S._nid("capacita_batteria")) || parseFloat(S._cfg.capacity) || 60;
-        if (typeof kwh === "number" && kwh > 0 && cap > 0) return Math.round(kwh / cap * 1000) / 10;
-        return null;
-      }
       case "perc_100km": {
-        const v = S._num(S._sid("batteria_per_100km"), "sensor.megane_batteria_per_100_km");
+        const v = S._num(S._sid("batteria_per_100km"));
         if (v !== null && v > 0) return v;
         // ripiego: % consumata oggi sui km di oggi (dati reali della batteria)
         const km = S._field("km_oggi");
@@ -4261,7 +4215,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       // Extra p1/p10
       case "name": return S._cfg.name;
       case "notify": {
-        const _pg = S._sensorByPrefix("programmazione");
+        const _pg = S._ownSensor("programmazione");
         const _n = (_pg && _pg.attributes && _pg.attributes.notify_service) || "";
         return _n || S._cfg.notify || _ui("da configurare");
       }
@@ -4287,7 +4241,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       case "t_start": return S._tid("carica_orario_avvio");
       case "t_start_v": {
         // priorità alla PROGRAMMAZIONE salvata (quella dell'automazione), non all'entità time
-        const _pg = S._sensorByPrefix("programmazione");
+        const _pg = S._ownSensor("programmazione");
         const _sc = (_pg && _pg.attributes && _pg.attributes.schedule)
           ? _pg.attributes.schedule.ricarica : null;
         if (_sc && _sc.attivo && _sc.inizio) return String(_sc.inizio).slice(0, 5);
@@ -4320,35 +4274,11 @@ class RenaultEvCenterPanel extends HTMLElement {
   }
   _f(k) { return this._txt(this._field(k)); }
   /** primo entity_id live per un campo KPI cliccabile */
-  _ent(k) {
-    const S = this;
-    const cands = {
-      charging: [S._car("binary_sensor", "in_carica"), S._sid("in_carica")],
-      plug: [S._car("binary_sensor", "spina"), S._sid("stato_della_spina")],
-      loc: [S._car("device_tracker", "posizione"), S._sid("posizione")],
-      ora_compl: [S._sid("ora_completamento_ricarica"), S._car("sensor", "remaining_charge_time")],
-      batt: [S._ov("battery"), S._car("sensor", "batteria"), S._car("sensor", "battery_level"), S._sid("batteria")],
-      range: [S._ov("range"), S._car("sensor", "range_electric"), S._sid("autonomia_della_batteria")],
-      odo: [S._ov("odometer"), S._car("sensor", "odometer"), S._sid("chilometraggio")],
-      batt_kwh: [S._sid("batteria_kwh_disponibili"), S._car("sensor", "battery_remaining_capacity"), S._car("sensor", "battery_available_energy")],
-      km_oggi: [S._sid("km_giornalieri"), "sensor.km_giornalieri"],
-      kwh_oggi_k: [S._sid("battery_energy_daily_discharge"), "sensor.megane_battery_energy_daily_discharge", S._sid("energia_batteria_giornaliero"), S._sid("batteria_scaricata_oggi")],
-      drain: [S._sid("battery_perc_giorno_discharge"), "sensor.megane_battery_perc_giorno_discharge", S._sid("batteria_scaricata_oggi")],
-      km_per_kwh: [S._sid("km_per_kwh"), "sensor.megane_km_per_kwh"],
-      kwh_100: [S._sid("kwh_per_100km"), "sensor.megane_kwh_per_100_km"],
-      perc_100km: [S._sid("batteria_per_100km"), "sensor.megane_batteria_per_100_km"],
-      costo_km: [S._sid("costo_per_km"), "sensor.costo_per_km_megane"],
-      costo_100: [S._sid("costo_per_100_km"), "sensor.costo_per_100_km_megane"],
-      kwh_tot: [S._sid("kwh_totali_consumati"), "sensor.megane_kwh_totali"],
-      wb_potenza: [S._sid("wallbox_potenza"), "sensor.wallbox_instant_power", S._car("sensor", "battery_charger_power")],
-      temp_est: [S._sid("temperatura_esterna"), S._sid("temp_esterna")],
-      media_ult: [S._sid("potenza_media_ultima_ricarica")],
-      eff_ric: [S._sid("efficienza_ricarica"), "sensor.megane_efficienza"],
-    };
-    for (const id of (cands[k] || [])) {
-      if (id && this._hass.states[id]) return id;
+  _historyTarget(key) {
+    if (key === "charging" || key === "plug" || key === "ora_compl") {
+      return this._field(key)?.entity_id || null;
     }
-    return null;
+    return this._reading(key).entityId;
   }
   _moreInfo(entityId) {
     const ev = new Event("hass-more-info", { bubbles: true, composed: true });
@@ -4356,50 +4286,26 @@ class RenaultEvCenterPanel extends HTMLElement {
     this.dispatchEvent(ev);
   }
   _on(k) { const s = this._field(k); return s && s.state === "on"; }
-  /** plug: binary_sensor on|off oppure sensor testuale (plugged/unplugged, collegata/scollegata) */
   _plugOn() {
     const s = this._field("plug");
-    if (!s) return false;
+    if (!s) return null;
     const v = this._slug(s.state);
-    return s.state === "on" || (/(plug|connect|collegat|conness|inserit)/.test(v) && !/(unplug|disconn|scollegat|non_)/.test(v));
+    return /^(on|true|1|plugged(_in)?|(cable_)?connected|completed|collegat[ao]|conness[ao]|inserit[ao])$/.test(v);
   }
-  /** carica: binary_sensor on|off oppure sensor testuale (charging/not_charging, in_carica/non_in_carica) */
   _chargeOn() {
     const s = this._field("charging");
-    if (!s) return false;
-    const v = this._slug(s.state);
-    return s.state === "on" || (/(charg|carica)/.test(v) && !/(not|no_|non_|end|finit|terminat|stop)/.test(v));
+    return s ? /^(on|charging|charge_in_progress|in_carica)$/.test(this._slug(s.state)) : null;
   }
-  /** zona dell'auto: tracker configurato o dell'integrazione (in_zones o state) */
   _zoneName() {
-    for (const id of [
-      this._ov("location"),
-      `device_tracker.${this._slug(this._cfg.name)}_posizione`,
-      this._car("device_tracker", "location"),
-      this._car("device_tracker", ""),
-    ]) {
-      const s = id ? this._hass.states[id] : null;
-      if (!s || s.state === "unavailable" || s.state === "unknown") continue;
-      const z = Array.isArray(s.attributes.in_zones) ? s.attributes.in_zones[0] : null;
-      if (z) return this._zn(String(z).replace(/^zone\./, ""));
-      if (s.state !== "not_home") return this._zn(s.state);
-    }
-    const z = this._st(this._sid("zona"), this._sid("zona_attuale"), "sensor.megane_zona_attuale");
-    return z ? this._txt(z) : null;
+    const s = this._location();
+    const zones = s?.attributes?.in_zones;
+    const z = Array.isArray(zones) ? zones[0] : null;
+    if (z) return this._zn(String(z).replace(/^zone\./, ""));
+    return s && s.state !== "not_home" ? this._zn(s.state) : null;
   }
-  /** indirizzo corrente: dal geocode dei viaggi (via + città), come nella pagina Viaggi */
   _addrName() {
-    // 1) attributi espliciti del tracker, se presenti
-    for (const id of [
-      this._ov("location"),
-      `device_tracker.${this._slug(this._cfg.name)}_posizione`,
-      this._car("device_tracker", "location"),
-    ]) {
-      const s = id ? this._hass.states[id] : null;
-      if (!s) continue;
-      const v = this._attrAny(s, ["address", "geocoded_location"]);
-      if (v) return String(v);
-    }
+    const address = this._attrAny(this._location(), ["address", "geocoded_location", "via", "indirizzo"]);
+    if (address) return String(address);
     // 2) ULTIMO viaggio (le liste sono ordinate newest-first → indice 0).
     //    Stessa fonte e stesse chiavi della tabella "Dettaglio viaggi recenti".
     const tripSources = [
@@ -4419,13 +4325,6 @@ class RenaultEvCenterPanel extends HTMLElement {
       const paese = t.paese_arrivo || t.paese_partenza;
       const txt = [via, citta, paese].filter(Boolean).join(", ");
       if (txt) return txt;
-    }
-    // 3) sensore posizione dell'integrazione (device_tracker) con via/città
-    const p = this._hass.states[this._sid("posizione")]
-      || this._hass.states[this._car("device_tracker", "")];
-    if (p) {
-      const v = this._attrAny(p, ["via", "citta", "address", "indirizzo", "luogo"]);
-      if (v) return String(v);
     }
     return "";
   }
@@ -4456,6 +4355,8 @@ class RenaultEvCenterPanel extends HTMLElement {
   _build() {
     this._built = true;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._mapCard = null;
+    this._mapTs = 0;
     const c = this._cfg;
     this.shadowRoot.innerHTML = `
     <style>${REC_CSS}</style>
@@ -4511,8 +4412,9 @@ class RenaultEvCenterPanel extends HTMLElement {
       inp.value = this._ricQ || "";
       inp.addEventListener("input", () => { this._ricQ = inp.value; this._tableRicariche(this.shadowRoot); });
     });
-    // click sui sensori KPI → apre il more-info di HA
-    this.shadowRoot.addEventListener("click", (ev) => {
+    // Delegate on the app node replaced by this build, not the persistent
+    // shadow root. Each click must reach exactly one handler after a rebuild.
+    this.shadowRoot.querySelector(".app").addEventListener("click", (ev) => {
       const del = ev.target && ev.target.closest ? ev.target.closest("[data-mdel]") : null;
       if (del) {
         this._call("renault_ev_center", "delete_maintenance",
@@ -4562,38 +4464,32 @@ class RenaultEvCenterPanel extends HTMLElement {
         this._tableRicariche(this.shadowRoot); this._calRic(this.shadowRoot);
         return;
       }
-      const target = ev.target && ev.target.closest ? ev.target.closest("[data-more], [data-f]") : null;
+      const target = ev.target?.closest?.("button[data-more]:not(:disabled)");
       if (!target) return;
-      const key = target.dataset.more || target.dataset.f;
-      const eid = this._ent(key);
+      const eid = this._historyTarget(target.dataset.more);
       if (eid) this._moreInfo(eid);
     });
-    // input number: risolvi entità dal mapping PRIMA di attaccare i listener
-    this.shadowRoot.querySelectorAll("input[data-n]").forEach((inp) => { if (!inp.dataset.ent) inp.dataset.ent = this._field(inp.dataset.n); });
-    this.shadowRoot.querySelectorAll("input[data-ent]").forEach((inp) => {
+    // Empty bindings must stay empty, not become the literal string "null"
+    // when assigned to a DOM dataset before the registry fetch completes.
+    this.shadowRoot.querySelectorAll("input[data-n]").forEach((inp) => {
+      inp.dataset.ent = this._field(inp.dataset.n) || "";
       inp.addEventListener("change", () => {
-        const v = parseFloat(inp.value.replace(",", "."));
-        if (isNaN(v)) return;
-        const eid = inp.dataset.ent || this._field(inp.dataset.n);
-        if (!eid || typeof eid !== "string") return;
-        this._call("number", "set_value", { entity_id: eid, value: v });
+        const value = parseFloat(inp.value.replace(",", "."));
+        if (!inp.dataset.ent || !Number.isFinite(value)) return;
+        this._call("number", "set_value", { entity_id: inp.dataset.ent, value });
       });
     });
-    // switch/number live-bind: popola data-ent al primo update
-    this.shadowRoot.querySelectorAll("[data-sw]").forEach((el) => { el.dataset.ent = this._field(el.dataset.sw); });
-    // toggle switch stile v13: input dentro label → change, non click
+    this.shadowRoot.querySelectorAll("[data-sw]").forEach((el) => { el.dataset.ent = this._field(el.dataset.sw) || ""; });
     this.shadowRoot.querySelectorAll("input[data-sw]").forEach((inp) => {
-      inp.dataset.ent = this._field(inp.dataset.sw);
       inp.addEventListener("change", () => {
         const eid = inp.dataset.ent;
         if (!eid) return;
         this._call("homeassistant", inp.checked ? "turn_on" : "turn_off", { entity_id: eid });
       });
     });
-    this.shadowRoot.querySelectorAll("input[data-n]").forEach((inp) => { inp.dataset.ent = this._field(inp.dataset.n); });
     // select filtri storico (entità select.* Renault)
     this.shadowRoot.querySelectorAll("select[data-sel]").forEach((sel) => {
-      sel.dataset.ent = this._field(sel.dataset.sel);
+      sel.dataset.ent = this._field(sel.dataset.sel) || "";
       sel.addEventListener("change", () => {
         if (!sel.dataset.ent || !sel.value) return;
         this._call("select", "select_option", { entity_id: sel.dataset.ent, option: sel.value });
@@ -4601,7 +4497,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     });
     // time: orari carica programmata / promemoria
     this.shadowRoot.querySelectorAll("input[data-time]").forEach((inp) => {
-      inp.dataset.ent = this._field(inp.dataset.time);
+      inp.dataset.ent = this._field(inp.dataset.time) || "";
       inp.addEventListener("change", () => {
         const eid = inp.dataset.ent;
         if (!eid || !inp.value) return;
@@ -4641,7 +4537,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       let saved = localStorage.getItem(inp.dataset.ls);
       // notify: se non impostato localmente, prefill dall'integrazione (config wizard/opzioni)
       if ((saved === null || saved === "") && inp.dataset.ls === "rec_notify") {
-        const _pg = this._sensorByPrefix("programmazione");
+        const _pg = this._ownSensor("programmazione");
         saved = (_pg && _pg.attributes && _pg.attributes.notify_service) || "";
       }
       if (saved !== null && saved !== "") inp.value = saved;
@@ -4724,7 +4620,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       error: _t("st_error", "Errore"), need_auth: _t("st_need_auth", "Connesso, attesa"), paused: _t("st_paused", "Pausa"), locked: _t("st_locked", "Bloccata") };
 
     // sperimentazione GSE: fascia e limite di potenza attuale
-    const _pg = S._sensorByPrefix("programmazione");
+    const _pg = S._ownSensor("programmazione");
     const _gse = (_pg && _pg.attributes) ? _pg.attributes.gse : null;
     if (_gse) {
       set("gse_fascia", _gse.fascia + (_gse.domenica ? " · Dom 24h" : ""));
@@ -4735,45 +4631,36 @@ class RenaultEvCenterPanel extends HTMLElement {
     const _gseCard = this.shadowRoot.querySelector("#gse-card");
     if (_gseCard) _gseCard.style.display = (_gse && _gse.abilitato !== false) ? "" : "none";
 
-    const stateEnt = S._st(S._ov("wallbox_state"), "sensor.wallbox_charger_state");
+    const stateEnt = S._st(S._ov("wallbox_state"));
     set("state", stateEnt ? (stMap[stateEnt.state] || stateEnt.state) : "—");
 
-    const power = S._kwS(S._st(S._ov("wallbox_power"), S._sid("wallbox_potenza"), "sensor.wallbox_instant_power"));
+    const power = S._kwS(S._st(S._ov("wallbox_power"), S._sid("wallbox_potenza")));
     set("power", power === null ? "—" : S._fmt(power) + " kW");
-    const curEnt = S._st(S._ov("wallbox_current")) || S._findState("sensor", "wallbox", "current")
-      || S._findState("sensor", "wallbox", "amp") || S._findState("sensor", "current");
-    const cur = curEnt ? parseFloat(String(curEnt.state).replace(",", ".")) : null;
-    set("current", (cur === null || isNaN(cur)) ? "-" : S._fmt(cur, 1) + " A");
-    const voltEnt = S._st(S._ov("wallbox_voltage")) || S._findState("sensor", "wallbox", "volt")
-      || S._findState("sensor", "wallbox", "tension") || S._findState("sensor", "voltage")
-      || S._findState("sensor", "tensione");
-    const volt = voltEnt ? parseFloat(String(voltEnt.state).replace(",", ".")) : null;
-    set("voltage", (volt === null || isNaN(volt)) ? "—" : S._fmt(volt, 0) + " V");
-    const tempEnt = S._st(S._ov("wallbox_temperature"))
-      || S._findState("sensor", "wallbox", "temperature")
-      || S._findState("sensor", "wallbox", "temp");
-    const temp = tempEnt ? parseFloat(String(tempEnt.state).replace(",", ".")) : null;
-    set("temp", (temp === null || isNaN(temp)) ? "—" : S._fmt(temp, 1) + " °C");
-    const limEnt = S._st("sensor.wallbox_limit_reason") || S._findState("sensor", "wallbox", "limit");
-    set("limit", limEnt ? limEnt.state : "—");
+    for (const [key, unit, decimals] of [["current", "A", 1], ["voltage", "V", 0], ["temperature", "°C", 1]]) {
+      const value = S._num(S._ov("wallbox_" + key));
+      set(key === "temperature" ? "temp" : key, value === null ? "—" : S._fmt(value, decimals) + " " + unit);
+    }
+    const limit = S._st(S._ov("wallbox_limit_reason"));
+    set("limit", limit ? limit.state : "—");
 
-    const skwh = S._kwhE(S._ov("wallbox_session_energy"), "sensor.wallbox_session_energy");
-    const stEnt = S._st(S._ov("wallbox_session_time"), S._sid("wallbox_tempo_sessione"), "sensor.wallbox_charging_time");
-    const stime = S._num(S._ov("wallbox_session_time"), S._sid("wallbox_tempo_sessione"), "sensor.wallbox_charging_time");
+    const skwh = S._kwhE(S._ov("wallbox_session_energy"));
+    const stEnt = S._st(S._ov("wallbox_session_time"), S._sid("wallbox_tempo_sessione"));
+    const stime = S._num(stEnt?.entity_id);
     // la sessione conta SOLO se QUESTA auto è collegata/in carica: la stessa wallbox può caricare altre auto
     const autoColl = S._chargeOn() || S._plugOn();
     set("session_kwh", !autoColl ? "—" : (skwh === null ? "—" : S._fmt(skwh, 2) + " kWh"));
     set("session_time", !autoColl ? "—" : (stime === null ? "—" : S._dur(stime, stEnt ? stEnt.attributes.unit_of_measurement : "s")));
     const _wkw = S._field("wb_potenza");
     set("session_w", (!autoColl || _wkw === null || _wkw === undefined) ? "—" : Math.round(_wkw * 1000) + " W");
-    const tot = S._kwhE(S._ov("wallbox_total_energy"), "sensor.wallbox_total_charged_energy");
+    const tot = S._kwhE(S._ov("wallbox_total_energy"));
     set("total_kwh", tot === null ? "—" : S._fmt(tot, 1) + " kWh");
 
-    // slider ampere (number di config, fallback Lektrico)
-    const eid = S._ov("wallbox_max_current") || "number.wallbox_user_limit";
+    // Only use the configured number entity.
+    const eid = S._ov("wallbox_max_current");
     const sNum = S._hass.states[eid];
     const sl = root.getElementById("wb_amp");
     const live = root.getElementById("wb_amp_live");
+    if (sl) sl.disabled = !sNum || sNum.state === "unavailable";
     if (sl && sNum) {
       const a = sNum.attributes || {};
       if (a.min !== undefined) sl.min = a.min;
@@ -4923,42 +4810,33 @@ class RenaultEvCenterPanel extends HTMLElement {
     });
   }
   _cmd(cmd, el) {
-    const n = this._slug(this._cfg.name);
     const D = "renault_ev_center";
     switch (cmd) {
       case "ac": {
-        const cl = this._st(
-          this._ov("ac_button"),
-          this._ov("climate"),
-          this._car("climate", ""),
-          "button.start_air_conditioner",
+        const cl = this._carCommand(["ac_button", "climate"],
           this._car("button", "start_air_conditioner"),
           this._car("button", "avviare_il_condizionatore_d_aria"),
-          this._sid("climatizzatore"),
-        );
-        if (cl && cl.entity_id.startsWith("climate.")) this._call("climate", "set_temperature", { entity_id: cl.entity_id, temperature: 21 }, "❄️ A/C: 21 °C");
-        else if (cl && cl.entity_id.startsWith("button.")) this._call("button", "press", { entity_id: cl.entity_id }, "❄️ A/C avviata");
+          this._car("climate", ""));
+        if (cl?.entity_id.startsWith("climate.")) this._call("climate", "set_temperature", { entity_id: cl.entity_id, temperature: 21 }, "❄️ A/C: 21 °C");
+        else if (cl?.entity_id.startsWith("button.")) this._call("button", "press", { entity_id: cl.entity_id }, "❄️ A/C avviata");
         else this._toast(_t("toast_no_ac", "⚠️ Nessun comando A/C dell'auto trovato"));
         break;
       }
       case "charge": {
-        // comando dell'AUTO (app Renault): avvia la ricarica lato veicolo
-        const b = this._cmdEnt(this._ov("start_charge")) || this._st(
-          this._car("button", "start_charge"),
-          this._car("button", "avviare_la_ricarica"),
-          "button.start_charge",
-          this._ov("wb_charge_switch"),
-          "button.wallbox_charger_start",
-        );
+        const b = this._carCommand(["start_charge"],
+          this._car("button", "start_charge"), this._car("button", "avviare_la_ricarica"));
         if (!b) { this._toast(_t("toast_no_start", "⚠️ Nessun avvio carica trovato (mappa 'Pulsante Avvia carica' in Configura)")); break; }
-        const dom = String(b.entity_id).split(".")[0];
+        const dom = b.entity_id.split(".")[0];
         if (dom === "switch") this._call("switch", "turn_on", { entity_id: b.entity_id }, "⚡ Avvia carica");
         else if (dom === "button") this._call("button", "press", { entity_id: b.entity_id }, "⚡ Avvia carica (auto)");
-        else this._call("homeassistant", "turn_on", { entity_id: b.entity_id }, "⚡ Avvia carica");
         break;
       }
       case "close_trip": this._call(D, "close_trip", {}, "🏁 Viaggio chiuso"); break;
-      case "openmap": this._moreInfo(this._car("device_tracker", "posizione") || "device_tracker.megane_posizione"); break;
+      case "openmap": {
+        const id = this._location()?.entity_id;
+        if (id) this._moreInfo(id);
+        break;
+      }
       case "csv": this._call(D, "export_trips_csv", {}, "📥 CSV esportato"); break;
       case "notify_save": this._saveNotifyTexts(); break;
       case "notify_test": this._call(D, "test_notification", { tipo: el.dataset.ntype }, "🔔 Notifica di prova inviata"); break;
@@ -4985,35 +4863,34 @@ class RenaultEvCenterPanel extends HTMLElement {
         break;
       }
       case "wb_start": {
-        const b = this._cmdEnt(this._ov("wb_charge_switch")) || this._st("button.wallbox_charger_start");
+        const b = this._cmdEnt(this._ov("wb_charge_switch"));
         if (!b) { this._toast(_t("toast_no_wb_start", "⚠️ Comando avvio wallbox non trovato (configura la wallbox)")); break; }
         if (b.entity_id.startsWith("switch.")) this._call("switch", "turn_on", { entity_id: b.entity_id }, "🔌 Ricarica avviata");
         else this._call("button", "press", { entity_id: b.entity_id }, "🔌 Ricarica avviata");
         break;
       }
       case "wb_stop": {
-        const b = this._cmdEnt(this._ov("wb_stop_switch"))
-          || this._st(this._car("button", "stop_charge"), "button.wallbox_charger_stop", "button.wallbox_charge_stop");
+        const b = this._cmdEnt(this._ov("wb_stop_switch"));
         if (!b) { this._toast(_t("toast_no_wb_stop", "⚠️ Stop wallbox non mappato (Configura → Wallbox → Stop carica)")); break; }
         if (b.entity_id.startsWith("switch.")) this._call("switch", "turn_off", { entity_id: b.entity_id }, "⏹️ Ricarica fermata");
         else this._call("button", "press", { entity_id: b.entity_id }, "⏹️ Ricarica fermata");
         break;
       }
       case "wb_set_current": {
-        const eid = this._ov("wallbox_max_current") || "number.wallbox_user_limit";
+        const eid = this._ov("wallbox_max_current");
         const inp = this.shadowRoot.getElementById("wb_amp");
         const v = inp ? parseFloat(inp.value) : null;
-        if (v) this._call("number", "set_value", { entity_id: eid, value: v }, `🔌 ${_ui("Limite corrente")}: ${v} A`);
+        if (v && this._cmdEnt(eid)) this._call("number", "set_value", { entity_id: eid, value: v }, `🔌 ${_ui("Limite corrente")}: ${v} A`);
         break;
       }
       case "horn": {
-        const b = this._st(this._ov("horn"), this._ov("horn_button"), this._car("button", "sound_horn"), "button.megane_sound_horn");
+        const b = this._carCommand(["horn", "horn_button"], this._car("button", "sound_horn"));
         if (b) this._call("button", "press", { entity_id: b.entity_id }, "📣 Clacson");
         else this._toast(_t("toast_no_horn", "⚠️ Clacson non mappato (Configura → Comandi)"));
         break;
       }
       case "flash": {
-        const b = this._st(this._ov("light"), this._ov("flash_button"), this._car("button", "flash_lights"), "button.megane_flash_lights");
+        const b = this._carCommand(["light", "flash_button"], this._car("button", "flash_lights"));
         if (!b) { this._toast(_t("toast_no_lights", "⚠️ Luci non mappate (Configura → Comandi)")); break; }
         const d = String(b.entity_id).split(".")[0];
         if (d === "light") this._call("light", "toggle", { entity_id: b.entity_id }, "💡 Luci");
@@ -5075,8 +4952,7 @@ class RenaultEvCenterPanel extends HTMLElement {
         break;
       }
       case "charge_stop": {
-        const b = this._cmdEnt(this._ov("wb_stop_switch"))
-          || this._st(this._car("button", "stop_charge"), "button.wallbox_charger_stop");
+        const b = this._carCommand(["wb_stop_switch"], this._car("button", "stop_charge"));
         if (!b) { this._toast(_t("toast_no_stop", "⚠️ Stop carica non mappato (Configura → Wallbox)")); break; }
         const d = String(b.entity_id).split(".")[0];
         if (d === "switch") this._call("switch", "turn_off", { entity_id: b.entity_id }, "⏹ Stop carica");
@@ -5105,7 +4981,9 @@ class RenaultEvCenterPanel extends HTMLElement {
       } else {
         el.textContent = this._f(el.dataset.f);
       }
-      el.classList.toggle("clk", !!this._ent(el.dataset.f));
+    });
+    root.querySelectorAll("button[data-more]").forEach((el) => {
+      el.disabled = !this._historyTarget(el.dataset.more);
     });
     const mapSvg = root.querySelector("#evmap");
     if (mapSvg && (!this._mapTs || Date.now() - this._mapTs > 300000)) {
@@ -5125,7 +5003,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       });
     }
     // schedulazioni: ripopola i campi dai valori salvati (store → sensore Programmazione)
-    const _prog = this._sensorByPrefix("programmazione");
+    const _prog = this._ownSensor("programmazione");
     this._drawZoneRows(_prog);
     this._fillNotifyTexts(_prog);
     const _sch = _prog && _prog.attributes ? _prog.attributes.schedule : null;
@@ -5155,16 +5033,21 @@ class RenaultEvCenterPanel extends HTMLElement {
     // chips stato
     const chipLoc = root.querySelector('[data-c="loc"]');
     if (chipLoc) chipLoc.textContent = `📍 ${this._f("loc")}`;
+    const charging = this._chargeOn(), plugged = this._plugOn();
+    const chargeText = charging === null ? "—" : charging
+      ? _t("state_in_carica", "In carica") : _t("state_non_in_carica", "Non in carica");
+    const plugText = plugged === null ? "—" : plugged
+      ? _t("state_collegata", "Collegata") : _t("state_scollegata", "Scollegata");
     const chipCh = root.querySelector('[data-c="charging"]');
     if (chipCh) {
-      const on = this._chargeOn();
-      chipCh.textContent = on ? _t("chip_in_carica", "🔌 In carica") : _t("chip_non_in_carica", "🔓 Non in carica");
-      chipCh.className = `chip ${on ? "ok" : ""}`;
+      chipCh.textContent = charging === null ? "🔌 —" : charging
+        ? _t("chip_in_carica", "🔌 In carica") : _t("chip_non_in_carica", "🔓 Non in carica");
+      chipCh.classList.toggle("ok", charging === true);
     }
     const chipPlug = root.querySelector('[data-c="plug"]');
-    if (chipPlug) chipPlug.textContent = this._plugOn() ? _t("chip_collegata", "🔗 Collegata") : _t("chip_scollegata", "🔗 Scollegata");
+    if (chipPlug) chipPlug.textContent = `🔗 ${plugText}`;
     const chargeStatus = root.querySelector('[data-c="chargestatus"]');
-    if (chargeStatus) chargeStatus.textContent = this._chargeOn() ? _t("state_in_carica", "In carica") : _t("state_non_in_carica", "Non in carica");
+    if (chargeStatus) chargeStatus.textContent = chargeText;
     // foto auto: /config/www/renault-ev-center/auto.png se presente, altrimenti modello
     const img = root.querySelector('[data-c="carimg"]');
     if (img) {
@@ -5186,8 +5069,8 @@ class RenaultEvCenterPanel extends HTMLElement {
     }
     // comandi: valori
     const setV = (attr, val) => root.querySelectorAll(`[data-v="${attr}"]`).forEach((el) => { el.textContent = val; });
-    setV("cmd_charge", this._chargeOn() ? _t("state_in_carica", "In carica") : _t("state_non_in_carica", "Non in carica"));
-    setV("cmd_plug", this._plugOn() ? _t("state_collegata", "Collegata") : _t("state_scollegata", "Scollegata"));
+    setV("cmd_charge", chargeText);
+    setV("cmd_plug", plugText);
     setV("cmd_zona", this._zoneName() || "—");
     setV("cmd_addr", this._addrName() || "—");
     setV("cmd_tipo", this._f("tipo_ric"));
@@ -5508,8 +5391,8 @@ class RenaultEvCenterPanel extends HTMLElement {
   async _drawMap() {
     const box = this.shadowRoot && this.shadowRoot.querySelector("#evmap");
     if (!box) return;
-    const loc = this._ov("location") || this._car("device_tracker", "posizione") || "device_tracker.megane_posizione";
-    const st = this._hass.states[loc];
+    const st = this._location();
+    const loc = st?.entity_id;
     const la = st && st.attributes ? st.attributes.latitude : null;
     const lo = st && st.attributes ? st.attributes.longitude : null;
     const pos = (la === undefined || la === null || lo === undefined || lo === null) ? "" : `${la},${lo}`;
@@ -5540,6 +5423,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     if (typeof window.loadCardHelpers !== "function") return;
     try {
       const helpers = await window.loadCardHelpers();
+      if (!box.isConnected) return;
       const card = helpers.createCardElement({
         type: "map",
         entities: [{ entity: loc }],
@@ -5986,7 +5870,7 @@ class RenaultEvCenterPanel extends HTMLElement {
   _drawRisparmio(root) {
     const box = root.querySelector('[data-c="risp_cmp"]');
     if (!box) return;
-    const s = this._sensorByPrefix("risparmio_totale_vs");
+    const s = this._ownSensor("risparmio_totale");
     const a = s && s.attributes ? s.attributes : {};
     const rows = [
       { l: _ui("Termica"), v: parseFloat(a.termica_totale) || 0, color: "#f97316" },
@@ -6063,29 +5947,12 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._svgBars(box, rows, "€/kWh", "mese");
   }
 
-/** trova un sensore dell'integrazione per prefisso (il nome carburante è configurabile) */
-  _sensorByPrefix(prefix) {
-    // le chiavi storiche finiscono con "_vs <carburante>": il registro usa il nome vero
-    const rid = this._regId("sensor", String(prefix).replace(/_vs$/, ""));
-    if (rid && this._hass.states[rid]) return this._hass.states[rid];
-    const base = this._eid("sensor", prefix);
-    let trovato = null;
-    for (const id of Object.keys(this._hass.states)) {
-      if (id !== base && !id.startsWith(base)) continue;
-      const s = this._hass.states[id];
-      // tra omonimi (orfani di una entry cancellata, "_2") vince quello vivo
-      if (s && s.state !== "unavailable" && s.state !== "unknown") return s;
-      if (!trovato) trovato = s;
-    }
-    return trovato;
+  _ownSensor(key) {
+    return this._hass.states[this._sid(key)] || null;
   }
-  /** valore di un sensore risparmio vs carburante. Il nome del carburante è
-   *  configurabile ("Risparmio Totale vs Benzina"), quindi si cerca per prefisso:
-   *  puntando a "_diesel" fisso, chi non usa il diesel vedeva solo "-".
-   *  Se lo stato non è numerico (sensore unavailable) si usa l'attributo omonimo. */
   _rispNum(periodo) {
     const num = (x) => { const v = parseFloat(String(x).replace(",", ".")); return isNaN(v) ? null : v; };
-    for (const s of [this._sensorByPrefix(`risparmio_${periodo}_vs`), this._sensorByPrefix("risparmio_totale_vs")]) {
+    for (const s of [this._ownSensor(`risparmio_${periodo}`), this._ownSensor("risparmio_totale")]) {
       if (!s) continue;
       const v = num(s.state) ?? num(this._attrAny(s, [periodo]));
       if (v !== null) return v;
@@ -6141,7 +6008,7 @@ class RenaultEvCenterPanel extends HTMLElement {
   }
 
   _drawSavings(root) {
-    const s = this._sensorByPrefix("risparmio_totale_vs");
+    const s = this._ownSensor("risparmio_totale");
     const a = s && s.attributes ? s.attributes : null;
     const money = (k, v) => root.querySelectorAll(`[data-sv="${k}"]`).forEach((el) => {
       el.textContent = (v === null || v === undefined || isNaN(v)) ? "—" : this._fmt(v, 2);
@@ -6202,15 +6069,15 @@ class RenaultEvCenterPanel extends HTMLElement {
     }
   }
   _wb_state_txt() {
-    const p = this._num(this._sid("wallbox_potenza"), "sensor.wallbox_instant_power", this._car("sensor", "battery_charger_power"));
+    const p = this._field("wb_potenza");
     if (p !== null) return p > 0 ? `${this._fmt(p, 2)} kW` : "Inattiva";
-    const b = this._st(this._sid("wallbox"), `binary_sensor.wallbox_${this._cfg.car}`, this._car("binary_sensor", "wallbox"), this._car("binary_sensor", "charging"));
+    const b = this._st(this._ov("wallbox_state"));
     if (!b) return "—";
     const v = this._slug(b.state);
     return v === "on" || v === "charging" || v === "in_carica" ? _t("wb_attiva", "Wallbox attiva") : _t("state_scollegata", "Scollegata");
   }
   _last7() {
-    const cands = [this._sid("storico_giornaliero"), this._sid("trip_history"), "sensor.megane_trip_history"];
+    const cands = [this._sid("storico_giornaliero"), this._sid("trip_history")];
     let arr = this._list(...cands);
     if (!arr.length) {
       for (const id of cands) {
@@ -6352,7 +6219,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     let rows = this._list(s ? s.entity_id : "");
     if (!rows.length) {
       // fallback: core Renault espone sensor.<car>_trip_history.attributes.days
-      const th = this._st(this._sid("trip_history"), "sensor.megane_trip_history");
+      const th = this._st(this._sid("trip_history"));
       const days = th && Array.isArray(th.attributes.days) ? th.attributes.days : [];
       rows = days.map((d) => ({
         data: d.date, ora_inizio: null, km: d.km, batteria_delta: d.battery_pct,
@@ -6527,7 +6394,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     const arch = this._st(this._sid("archivio_viaggi"), this._sid("storico_giornaliero"));
     let rows = this._list(arch ? arch.entity_id : "");
     if (!rows.length) {
-      const th = this._st(this._sid("trip_history"), "sensor.megane_trip_history");
+      const th = this._st(this._sid("trip_history"));
       const days = th && Array.isArray(th.attributes.days) ? th.attributes.days : [];
       rows = days.map((d) => ({ data: d.date, km: d.km, kwh_per_100km: d.kwh_100, costo_stimato: null }));
     }
@@ -6734,8 +6601,12 @@ h1{font-size:26px;margin-bottom:4px}
 .row{display:flex;justify-content:space-between;font-size:14.5px;padding:8px 0;border-bottom:1px solid var(--line);gap:10px}
 .row:last-child{border-bottom:none}
 .row span:first-child{color:var(--muted)}
-.clk{cursor:pointer}
-.clk:hover{color:var(--accent)}
+button[data-more]{font-family:inherit;color:inherit;width:100%}
+button[data-more]:enabled{cursor:pointer}
+button[data-more]:enabled:hover{border-color:var(--accent)}
+button[data-more]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button[data-more]:disabled,.cmd:not([data-more]):not([data-cmd]){cursor:default}
+.kv-label{display:block;color:var(--muted);font-size:10px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .chip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--panel2)}
 .chip.ok{color:var(--good);border-color:var(--good)}
@@ -6814,23 +6685,23 @@ const PAGES = () => ({
         </div>
         <div style="margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--panel2);font-size:13px;display:flex;justify-content:space-between"><span data-c="chargestatus">Non in carica</span><b><span data-f="wb_potenza">—</span> kW</b></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:12px">
-          <div class="kv" data-more="km_per_kwh" style="cursor:pointer"><b data-f="km_per_kwh" data-dec="2">—</b><div>KM/KWH</div></div>
-          <div class="kv" data-more="kwh_100" style="cursor:pointer"><b data-f="kwh_100" data-dec="2">—</b><div>KWH/100KM</div></div>
-          <div class="kv" data-more="km_oggi" style="cursor:pointer"><b data-f="km_oggi" data-dec="1">—</b><div>KM OGGI</div></div>
-          <div class="kv" data-more="drain" style="cursor:pointer"><b data-f="drain" data-dec="1">—</b><div>% OGGI</div></div>
-          <div class="kv" data-more="kwh_oggi_k" style="cursor:pointer"><b data-f="kwh_oggi_k" data-dec="2">—</b><div>KWH OGGI</div></div>
+          <button type="button" class="kv" data-more="km_per_kwh" disabled><b data-f="km_per_kwh" data-dec="2">—</b><span class="kv-label">KM/KWH</span></button>
+          <button type="button" class="kv" data-more="kwh_100" disabled><b data-f="kwh_100" data-dec="2">—</b><span class="kv-label">KWH/100KM</span></button>
+          <button type="button" class="kv" data-more="km_oggi" disabled><b data-f="km_oggi" data-dec="1">—</b><span class="kv-label">KM OGGI</span></button>
+          <button type="button" class="kv" data-more="drain" disabled><b data-f="drain" data-dec="1">—</b><span class="kv-label">% OGGI</span></button>
+          <button type="button" class="kv" data-more="kwh_oggi_k" disabled><b data-f="kwh_oggi_k" data-dec="2">—</b><span class="kv-label">KWH OGGI</span></button>
         </div>
       </div>
     </div>
     <div class="card"><h3>${_t("h3_comandi_renault", "Comandi Renault")}</h3>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-        <div class="cmd" data-more="charging"><span class="em">🔌</span>Carica<b data-v="cmd_charge">—</b></div>
-        <div class="cmd" data-more="loc"><span class="em">📍</span>Zona ricarica<b data-v="cmd_zona">—</b></div>
-        <div class="cmd" data-more="loc"><span class="em">🏠</span>Indirizzo<b data-v="cmd_addr">—</b></div>
-        <div class="cmd" data-more="plug"><span class="em">🔗</span>Presa<b data-v="cmd_plug">—</b></div>
+        <button type="button" class="cmd" data-more="charging" disabled><span class="em">🔌</span>Carica<b data-v="cmd_charge">—</b></button>
+        <div class="cmd"><span class="em">📍</span>Zona ricarica<b data-v="cmd_zona">—</b></div>
+        <div class="cmd"><span class="em">🏠</span>Indirizzo<b data-v="cmd_addr">—</b></div>
+        <button type="button" class="cmd" data-more="plug" disabled><span class="em">🔗</span>Presa<b data-v="cmd_plug">—</b></button>
         <div class="cmd" data-cmd="ac"><span class="em">🧊</span>Avvia A/C<b>Premi ▸</b></div>
         <div class="cmd" data-cmd="charge"><span class="em">⚡</span>Avvia carica<b>Premi ▸</b></div>
-        <div class="cmd" data-more="ora_compl"><span class="em">⏱</span>Fine ricarica<b data-v="cmd_ora">—</b></div>
+        <button type="button" class="cmd" data-more="ora_compl" disabled><span class="em">⏱</span>Fine ricarica<b data-v="cmd_ora">—</b></button>
         <div class="cmd" data-cmd="horn"><span class="em">📣</span>Clacson<b>Premi ▸</b></div>
         <div class="cmd" data-cmd="flash"><span class="em">💡</span>Lampeggia<b>Premi ▸</b></div>
       </div>
