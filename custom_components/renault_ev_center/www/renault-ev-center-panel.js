@@ -5468,17 +5468,12 @@ class RenaultEvCenterPanel extends HTMLElement {
     }
 
     const loc = state.entity_id;
-    const pos = `${state.attributes.latitude},${state.attributes.longitude}`;
-    const mounted = this._mapCard?.parentElement === box;
-    const sameTracker = mounted && this._mapEntity === loc;
-    if (sameTracker) {
-      this._mapCard.hass = this._hass;
-      // Throttle re-centering on the same tracker, not changes of tracker.
-      if (this._mapPos === pos || Date.now() - this._mapPosT < 300000) {
-        this._mapPending = null;
+    if (this._mapCard?.parentElement === box) {
+      if (this._mapEntity === loc) {
+        // Native auto-fit follows the tracker and pauses after a manual pan or zoom.
+        this._mapCard.hass = this._hass;
         return;
       }
-    } else if (mounted) {
       this._mapCard = null;
       box.replaceChildren();
     }
@@ -5494,23 +5489,23 @@ class RenaultEvCenterPanel extends HTMLElement {
         type: "map",
         entities: [{ entity: loc, name: this._cfg.name, focus: true }],
         hours_to_show: 48,
-        auto_fit: false,
+        auto_fit: true,
         default_zoom: 15,
-        focus_entity: loc,
       });
+      // In an embedded grid HA uses the host height instead of its default square.
+      // Set this before mounting so the first camera fit uses the visible map area.
+      card.layout = "grid";
       card.hass = this._hass;
       card.style.display = "block";
       card.style.height = "100%";
       box.replaceChildren(card);
       this._mapCard = card;
       this._mapEntity = loc;
-      this._mapPos = pos;
-      this._mapPosT = Date.now();
       [150, 600, 1500].forEach((ms) => setTimeout(() => {
         if (this._mapCard === card && card.isConnected) window.dispatchEvent(new Event("resize"));
       }, ms));
     } catch (e) {
-      if (this._mapPending === request && !sameTracker) box.textContent = _ui("Mappa non disponibile");
+      if (this._mapPending === request) box.textContent = _ui("Mappa non disponibile");
     } finally {
       if (this._mapPending === request) this._mapPending = null;
     }

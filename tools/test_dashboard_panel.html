@@ -192,6 +192,17 @@
 
     {
       customElements.define('apexcharts-card', class extends HTMLElement {});
+      customElements.define('hui-map-card', class extends HTMLElement {
+        connectedCallback() {
+          const root = this.attachShadow({ mode: 'open' });
+          // Model the upstream map card's square padding outside grid/panel layout.
+          root.innerHTML = `<style>
+            #viewport { position:relative; height:100%; }
+            #marker { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); }
+          </style><div id="viewport"><span id="marker">Car</span></div>`;
+          if (this.layout !== 'grid') root.getElementById('viewport').style.paddingBottom = '100%';
+        }
+      });
       const helpers = { createCardElement(cfg) {
         eq(cfg.type === 'custom:apexcharts-card' && cfg.series.some(({ entity }) => !entity), false,
           'never construct ApexCharts with an unresolved entity');
@@ -227,7 +238,26 @@
         eq(series(panel), [daily.entity_id, efficiency.entity_id], 'chart uses this car’s daily and efficiency series');
         eq(map(panel)?.fixtureConfig.entities[0].entity, tracker.entity_id, 'map uses this car’s tracker');
         eq(map(panel)?.fixtureConfig.entities[0].name, name, 'marker uses the dashboard name, not tracker initials');
+        eq(map(panel)?.fixtureConfig.hours_to_show, 48, 'keep the GPS trail');
+        eq(map(panel)?.fixtureConfig.auto_fit, true, 'native fit follows this car');
+        const mapBox = panel.shadowRoot.querySelector('#evmap').getBoundingClientRect();
+        const pin = map(panel).shadowRoot.getElementById('marker').getBoundingClientRect();
+        if (Math.abs((pin.top + pin.bottom) - (mapBox.top + mapBox.bottom)) > 2 ||
+            Math.abs((pin.left + pin.right) - (mapBox.left + mapBox.right)) > 2) {
+          throw new Error('marker center must be centered in the visible embedded map');
+        }
         eq(source().title, tracker.entity_id, 'map label identifies the bound tracker');
+        const originalMap = map(panel);
+        const newGps = gps(tracker);
+        newGps.attributes.latitude += 0.015;
+        panel._hass = { ...panel._hass, states: { ...panel._hass.states, [tracker.entity_id]: newGps } };
+        panel._update();
+        await settle();
+        eq(map(panel) === originalMap, true, 'moving the same tracker does not replace the card or discard manual zoom');
+        eq(originalMap.hass.states[tracker.entity_id].attributes.latitude, newGps.attributes.latitude,
+          'live position reaches the native map');
+        panel._hass.states[tracker.entity_id] = chartStates[tracker.entity_id];
+        panel._update();
         const oldChart = chart(panel);
         const pending = [];
         window.loadCardHelpers = () => new Promise((resolve) => pending.push(resolve));
