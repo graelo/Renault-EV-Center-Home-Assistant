@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Stromkosten zu Hause"
       },
+      "price_home_off_peak": {
+        "name": "Hausstrompreis im Niedertarif"
+      },
       "price_public": {
         "name": "Kosten öffentliche Ladung"
       },

@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Coste de energía en casa"
       },
+      "price_home_off_peak": {
+        "name": "Precio de energía del hogar en horas valle"
+      },
       "price_public": {
         "name": "Coste de carga pública"
       },

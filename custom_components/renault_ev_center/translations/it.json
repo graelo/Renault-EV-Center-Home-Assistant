@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Costo Energia Casa"
       },
+      "price_home_off_peak": {
+        "name": "Prezzo energia a casa nelle ore fuori punta"
+      },
       "price_public": {
         "name": "Costo Colonnina"
       },

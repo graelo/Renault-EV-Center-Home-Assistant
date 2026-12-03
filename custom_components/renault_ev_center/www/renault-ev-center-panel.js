@@ -3455,6 +3455,18 @@ I18N.hr = {"nav_p12":"🧠 Auto spreman","h3_apprendimento":"🧠 Učenje","lrn_
   for (const k in ui2) if (UI2[k]) UI2[k].hr = ui2[k];
   PHRASES.forEach(([s, m]) => { if (ph[s]) m.hr = ph[s]; });
 })();
+const HOME_TARIFF_LABELS = {
+  it: ["Tariffa casa", "Tariffa casa — ore di punta", "Tariffa casa — ore fuori punta", "Attiva: ore di punta", "Attiva: ore fuori punta", "Sensore non disponibile · tariffa di punta", "Tariffa salvata", "Tariffa non salvata (0–10 €/kWh)"],
+  en: ["Home rate", "Home rate — peak", "Home rate — off-peak", "Active: peak", "Active: off-peak", "Sensor unavailable · peak rate applied", "Rate saved", "Rate not saved (0–10 €/kWh)"],
+  fr: ["Tarif maison", "Tarif maison — heures pleines", "Tarif maison — heures creuses", "Actif : heures pleines", "Actif : heures creuses", "Capteur indisponible · tarif HP appliqué", "Tarif enregistré", "Tarif non enregistré (0–10 €/kWh)"],
+  es: ["Tarifa hogar", "Tarifa hogar — horas punta", "Tarifa hogar — horas valle", "Activa: horas punta", "Activa: horas valle", "Sensor no disponible · se aplica tarifa punta", "Tarifa guardada", "Tarifa no guardada (0–10 €/kWh)"],
+  de: ["Haushaltstarif", "Haushaltstarif — Hochtarif", "Haushaltstarif — Niedertarif", "Aktiv: Hochtarif", "Aktiv: Niedertarif", "Sensor nicht verfügbar · Hochtarif gilt", "Tarif gespeichert", "Tarif nicht gespeichert (0–10 €/kWh)"],
+  hr: ["Kućna tarifa", "Kućna tarifa — viša", "Kućna tarifa — niža", "Aktivna: viša tarifa", "Aktivna: niža tarifa", "Senzor nedostupan · primjenjuje se viša tarifa", "Tarifa spremljena", "Tarifa nije spremljena (0–10 €/kWh)"],
+};
+for (const [lang, labels] of Object.entries(HOME_TARIFF_LABELS)) {
+  const keys = ["home_rate", "home_peak", "home_off_peak", "tariff_peak", "tariff_off_peak", "tariff_fallback", "home_rate_saved", "home_rate_error"];
+  keys.forEach((key, index) => { I18N[lang][key] = labels[index]; });
+}
 let _UI_IDX = null;
 function _uiIndex() {
   if (_UI_IDX) return _UI_IDX;
@@ -3964,6 +3976,46 @@ class RenaultEvCenterPanel extends HTMLElement {
     return matches.length === 1 ? matches[0].entity_id : null;
   }
 
+  async _saveHomeRate(input) {
+    if (input.disabled || !input.dataset.ent) return;
+    const raw = input.value.trim().replace(",", ".");
+    const value = Number(raw);
+    try {
+      if (!raw || !Number.isFinite(value) || value < 0 || value > 10) throw new RangeError();
+      await this._hass.callService("number", "set_value", { entity_id: input.dataset.ent, value });
+      this._toast(_t("home_rate_saved"));
+    } catch (_) {
+      input.value = this._homeRateState(input) ?? "";
+      this._toast(_t("home_rate_error"));
+    }
+  }
+  _homeRateState(input) {
+    const state = this._hass.states[input.dataset.ent]?.state;
+    return state && Number.isFinite(Number(state)) ? state : null;
+  }
+  _drawHomeTariffs(root) {
+    const home = root.querySelector("[data-home-rate=base]");
+    const offPeak = root.querySelector("[data-home-rate=off-peak]");
+    if (!home || !offPeak) return;
+    const attrs = this._hass.states[home.dataset.ent]?.attributes;
+    const period = attrs?.home_tariff_period;
+    const enabled = ["peak", "off_peak", "fallback"].includes(period);
+    const label = root.getElementById("rec-home-rate-label");
+    label.textContent = _t(enabled ? "home_peak" : "home_rate");
+    offPeak.closest(".home-rate").hidden = !enabled;
+    for (const input of [home, offPeak]) {
+      const rate = this._homeRateState(input);
+      input.disabled = rate === null || (input === offPeak && !enabled);
+      if (root.activeElement !== input) input.value = rate ?? "";
+    }
+    const status = root.querySelector("[data-home-tariff-status]");
+    status.hidden = !enabled;
+    const price = attrs?.home_tariff_price;
+    const rateText = Number.isFinite(price)
+      ? ` · ${price.toLocaleString(this._locNum(), { minimumFractionDigits: 2, maximumFractionDigits: 3 })} €/kWh` : "";
+    const value = enabled ? `${_t(`tariff_${period}`)}${rateText}` : "";
+    if (status.textContent !== value) status.textContent = value;
+  }
   /** chiamata servizio con toast di conferma */
   _call(domain, service, data, msg) {
     this._hass.callService(domain, service, data || {});
@@ -4232,6 +4284,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       }
       // Impostazioni (entità di configurazione)
       case "n_price_home": return S._nid("costo_energia_casa");
+      case "n_price_home_off_peak": return S._nid("price_home_off_peak");
       case "n_price_public": return S._nid("costo_colonnina");
       case "n_price_solar": return S._nid("costo_fotovoltaico");
       case "n_capacity": return S._nid("capacita_batteria");
@@ -4482,6 +4535,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("input[data-n]").forEach((inp) => {
       inp.dataset.ent = this._field(inp.dataset.n) || "";
       inp.addEventListener("change", () => {
+        if (inp.hasAttribute("data-home-rate")) { void this._saveHomeRate(inp); return; }
         const value = parseFloat(inp.value.replace(",", "."));
         if (!inp.dataset.ent || !Number.isFinite(value)) return;
         this._call("number", "set_value", { entity_id: inp.dataset.ent, value });
@@ -5091,11 +5145,12 @@ class RenaultEvCenterPanel extends HTMLElement {
       el.className = `chip ${on ? "ok" : ""}`;
     });
     // input number: valore corrente
-    root.querySelectorAll("input[data-n]").forEach((inp) => {
+    root.querySelectorAll("input[data-n]:not([data-home-rate])").forEach((inp) => {
       if (inp.getRootNode().activeElement === inp) return;
       const s = this._hass.states[inp.dataset.ent];
       if (s) inp.value = s.state;
     });
+    this._drawHomeTariffs(root);
     root.querySelectorAll("input[data-time]").forEach((inp) => {
       if (inp.getRootNode().activeElement === inp) return;
       const s = this._hass.states[inp.dataset.ent];
@@ -6692,6 +6747,11 @@ select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--li
 .inp{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;gap:10px}
 .inp input{width:110px;text-align:right}
 .inp .u{color:var(--muted);font-size:12px;width:52px}
+.home-rate[hidden]{display:none}
+.home-rate label{flex:1;min-width:0}
+.home-rate input{width:min(110px,30%)}
+.home-rate .u{flex-shrink:0}
+.home-tariff-status{color:var(--muted);font-size:12px;margin:6px 0 10px}
 .btn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:10px 13px;font-size:13px;cursor:pointer;text-align:center;flex:1}
 .btn:hover,.btn.active{border-color:var(--accent);background:var(--accent-soft)}
 .btn.active{font-weight:600}
@@ -7181,7 +7241,9 @@ const PAGES = () => ({
   <div class="compact">
   <div class="grid g3">
     <div class="card"><h3>${_t("h3_prezzi_energia", "Prezzi energia")}</h3>
-      <div class="inp"><span>${_t("lbl_costo_casa", "Costo casa")}</span><input data-n="n_price_home"><span class="u">€/kWh</span></div>
+      <div class="inp home-rate"><label id="rec-home-rate-label" for="rec-home-rate">${_t("home_rate")}</label><input id="rec-home-rate" data-home-rate="base" data-n="n_price_home" inputmode="decimal" disabled><span class="u">€/kWh</span></div>
+      <div class="inp home-rate" hidden><label for="rec-off-peak-rate">${_t("home_off_peak")}</label><input id="rec-off-peak-rate" data-home-rate="off-peak" data-n="n_price_home_off_peak" inputmode="decimal" disabled><span class="u">€/kWh</span></div>
+      <p class="home-tariff-status" data-home-tariff-status role="status" hidden></p>
       <div class="inp"><span>${_t("lbl_costo_colonnina", "Costo colonnina")}</span><input data-n="n_price_public"><span class="u">€/kWh</span></div>
       <div class="inp"><span>${_t("lbl_costo_fotovoltaico", "Costo fotovoltaico")}</span><input data-n="n_price_solar"><span class="u">€/kWh</span></div>
       <div class="inp"><span>${_t("lbl_prezzo_carburante", "Prezzo carburante")}</span><input data-n="n_fuel_price"><span class="u">€/l</span></div></div>

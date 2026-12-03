@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Cijena struje kod kuće"
       },
+      "price_home_off_peak": {
+        "name": "Cijena struje kod kuće po nižoj tarifi"
+      },
       "price_public": {
         "name": "Cijena javne punionice"
       },

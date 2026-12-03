@@ -11,12 +11,14 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_CREATE_DASHBOARD,
+    CONF_PRICE_HOME,
     DOMAIN,
     EXPORT_DIR,
     PLATFORMS,
@@ -31,6 +33,7 @@ from .dashboard import (
     register_card_resource,
     slugify,
 )
+from .tariffs import parse_home_rate
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,6 +76,29 @@ SERVICE_CREATE_DASHBOARD = "create_dashboard"
 SERVICE_SET_LOW_SOC_DAYS = "set_low_soc_days"
 
 RESET_SCOPES = ["km", "energia", "costi", "viaggi", "ricariche", "all"]
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.version != 1:
+        return False
+    if entry.minor_version >= 2:
+        return True
+    # Carry over the old dashboard override once. From then on both screens
+    # read/write the config entry, not Home Assistant's number restore state.
+    options = dict(entry.options)
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_num_price_home")
+    registered = registry.async_get(entity_id) if entity_id else None
+    if registered is not None and not registered.disabled:
+        # Use the entity's restore API rather than assuming how HA indexes saved states.
+        legacy = RestoreEntity()
+        legacy.hass = hass
+        legacy.entity_id = registered.entity_id
+        last = await legacy.async_get_last_state()
+        if last is not None and (rate := parse_home_rate(last.state)) is not None:
+            options[CONF_PRICE_HOME] = rate
+    hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -452,6 +478,10 @@ def _all_coordinators(hass: HomeAssistant) -> list[RenaultMateCoordinator]:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator is not None and not coordinator.config_requires_reload():
+        await coordinator.async_request_refresh()
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

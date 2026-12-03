@@ -4,9 +4,26 @@ from __future__ import annotations
 from collections import deque
 
 
+def parse_home_rate(value: object) -> float | None:
+    try:
+        rate = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return rate if 0 <= rate <= 10 else None
+
+
+def tariff_period(state: str | None) -> str:
+    # ZLinky publishes full names; older TIC meters may expose HC../HP..
+    normalized = " ".join((state or "").upper().split())
+    if normalized in {"HEURES CREUSES", "HC", "HC.."}:
+        return "off_peak"
+    if normalized in {"HEURES PLEINES", "HP", "HP.."}:
+        return "peak"
+    return "fallback"
+
+
 def is_off_peak(state: str | None) -> bool:
-    # ZLinky publishes "HEURES CREUSES"; older TIC meters may expose HC/HC..
-    return " ".join((state or "").upper().split()) in {"HEURES CREUSES", "HC", "HC.."}
+    return tariff_period(state) == "off_peak"
 
 
 class TariffClock:

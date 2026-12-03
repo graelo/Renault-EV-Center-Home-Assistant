@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "renault_ev_center"))
-from tariffs import CounterTariffWindow, TariffClock, grid_cost, is_off_peak
+from tariffs import CounterTariffWindow, TariffClock, grid_cost, is_off_peak, parse_home_rate, tariff_period
 
 
 class HomeTariffsTest(unittest.TestCase):
@@ -16,6 +16,20 @@ class HomeTariffsTest(unittest.TestCase):
         for state in ("HEURES PLEINES", "HP..", "unknown", "unavailable", "", None):
             with self.subTest(state=state):
                 self.assertFalse(is_off_peak(state))
+
+    def test_tariff_period_for_display(self):
+        for state, period in (
+            ("HEURES CREUSES", "off_peak"), ("  heures pleines ", "peak"), ("HP..", "peak"),
+            ("unknown", "fallback"), ("unavailable", "fallback"), ("unexpected", "fallback"),
+        ):
+            with self.subTest(state=state):
+                self.assertEqual(tariff_period(state), period)
+
+    def test_home_rate_validation(self):
+        for rate in ("0", 0.145, 10.0):
+            self.assertEqual(parse_home_rate(rate), float(rate))
+        for rate in (None, "invalid", "nan", float("inf"), -0.01, 10.01):
+            self.assertIsNone(parse_home_rate(rate))
 
     def test_counter_delta_crossing_tariff_boundary(self):
         clock = TariffClock(0, "HEURES PLEINES")

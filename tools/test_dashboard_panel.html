@@ -35,8 +35,12 @@
   const r5Light = renault('r5-device', 'button.renault_r5_flash_lights', 'flash_lights');
   const megReady = rec(megane, 'uso_tipico', 'sensor.renault_megane_usage_typique');
   const r5Ready = rec(r5, 'uso_tipico', 'sensor.renault_r5_usage_typique');
-  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight, megReady, r5Ready];
-  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown', '33', '41'];
+  const megRate = rec(megane, 'num_price_home', 'number.tarif_megane_renomme', 'price_home');
+  const megHc = rec(megane, 'num_price_home_off_peak', 'number.tarif_hc_megane_renomme', 'price_home_off_peak');
+  const r5Rate = rec(r5, 'num_price_home', 'number.r5_home_rate', 'price_home');
+  const r5Hc = rec(r5, 'num_price_home_off_peak', 'number.r5_off_peak', 'price_home_off_peak');
+  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight, megReady, r5Ready, megRate, megHc, r5Rate, r5Hc];
+  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown', '33', '41', '0.18', '0.13', '0.21', 'unavailable'];
   const states = Object.fromEntries(rows.map(({ entity_id }, i) => [entity_id, { entity_id, state: values[i], attributes: {} }]));
   states[megReady.entity_id].attributes = { notifica_attiva: true, campioni: 4, kwh_mancanti: 0 };
   states[r5Ready.entity_id].attributes = { notifica_attiva: true, campioni: 3, kwh_mancanti: 9 };
@@ -100,6 +104,46 @@
       const root = panel.shadowRoot;
       root.querySelector('.nav button[data-p="p12"]').click();
       eq(root.querySelector('#p12.page.active [data-l="status"]').textContent, 'À charger', 'scoped R5 readiness page');
+    }
+    {
+      const { panel, calls } = render(config);
+      await settle();
+      const root = panel.shadowRoot;
+      root.querySelector('.nav button[data-p="p10"]').click();
+      const home = root.querySelector('[data-home-rate="base"]');
+      const hc = root.querySelector('[data-home-rate="off-peak"]');
+      const status = root.querySelector('[data-home-tariff-status]');
+      eq(hc.closest('.home-rate').hidden, true, 'flat-rate HC input hidden');
+      eq(root.getElementById('rec-home-rate-label').textContent, 'Tarif maison', 'flat-rate label');
+      const refreshPeriod = (period, rate, hpState = '0.18') => {
+        panel.hass = { ...panel._hass, states: { ...states, [megRate.entity_id]: {
+          ...states[megRate.entity_id], state: hpState,
+          attributes: period ? { home_tariff_period: period, home_tariff_price: rate } : {},
+        } } };
+        panel._update();
+      };
+      refreshPeriod('off_peak', 0.13);
+      eq(root.getElementById('rec-home-rate-label').textContent, 'Tarif maison — heures pleines', 'peak label');
+      eq([home.value, hc.value, hc.disabled, status.hidden], ['0.18', '0.13', false, false], 'dual-rate settings');
+      eq(status.textContent.startsWith('Actif : heures creuses'), true, 'active HC status');
+      hc.value = '0,149';
+      hc.dispatchEvent(new Event('change'));
+      home.value = '0.235';
+      home.dispatchEvent(new Event('change'));
+      hc.value = '0.13x';
+      hc.dispatchEvent(new Event('change'));
+      eq(hc.value, '0.13', 'invalid edit restored to saved value');
+      eq(calls, [
+        ['number', 'set_value', { entity_id: megHc.entity_id, value: 0.149 }],
+        ['number', 'set_value', { entity_id: megRate.entity_id, value: 0.235 }],
+      ], 'writes only to the scoped entity after validating inputs');
+      refreshPeriod('peak', 0.235, '0.235');
+      eq(home.value, '0.235', 'integration rate change reflected in dashboard');
+      eq(status.textContent.startsWith('Actif : heures pleines'), true, 'active HP status');
+      refreshPeriod('fallback', 0.235, '0.235');
+      eq(status.textContent.startsWith('Capteur indisponible · tarif HP appliqué'), true, 'ZLinky fallback status');
+      refreshPeriod(null, null);
+      eq([hc.disabled, status.hidden], [true, true], 'removed tariff leaves one rate');
     }
     {
       const partial = { ...states, [megKm.entity_id]: { ...states[megKm.entity_id], state: 'unavailable' } };

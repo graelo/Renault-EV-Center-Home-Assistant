@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Coût de l'énergie à la maison"
       },
+      "price_home_off_peak": {
+        "name": "Prix énergie maison en heures creuses"
+      },
       "price_public": {
         "name": "Coût borne publique"
       },

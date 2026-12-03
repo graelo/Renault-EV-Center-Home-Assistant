@@ -153,6 +153,7 @@ DEFAULT_WB_START_W,
     DEFAULT_TAGLIANDO_INTERVALLO,
     DEFAULT_ASSICURAZIONE_COSTO,
     DEFAULT_NOTIFY_DAYS,
+    DEFAULT_PRICE_HOME,
     DEFAULT_RESERVE_KM,
     DOMAIN,
     MANUFACTURER,
@@ -172,7 +173,7 @@ from .departures import (
 from .meters import DeltaMeter, PeriodMeter, period_keys
 from .shadow import ShadowLog, decide
 from .store import MateStore
-from .tariffs import CounterTariffWindow, TariffClock, grid_cost
+from .tariffs import CounterTariffWindow, TariffClock, grid_cost, parse_home_rate, tariff_period
 from .trip_engine import TripEngine, aggregate, group_by_day
 
 _LOGGER = logging.getLogger(__name__)
@@ -637,9 +638,41 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
         Configura non veniva piu' letto fino al prossimo riavvio dell'integrazione."""
         return {**self.entry.data, **self.entry.options}
 
+    def _reload_signature(self) -> tuple:
+        config = self.opts
+        config.pop(CONF_PRICE_HOME, None)
+        config.pop(CONF_PRICE_HOME_OFF_PEAK, None)
+        return (config, self.entry.title, self.entry.pref_disable_polling, self.entry.pref_disable_new_entities)
+
+    def config_requires_reload(self) -> bool:
+        return self._reload_signature() != self._setup_signature
+
+    @property
+    def price_home(self) -> float:
+        rate = parse_home_rate(self.entry.options.get(CONF_PRICE_HOME, self.entry.data.get(CONF_PRICE_HOME)))
+        return DEFAULT_PRICE_HOME if rate is None else rate
+
+    @property
+    def price_home_off_peak(self) -> float | None:
+        if not self.home_tariff_entity:
+            return None
+        key = CONF_PRICE_HOME_OFF_PEAK
+        return parse_home_rate(self.entry.options.get(key, self.entry.data.get(key)))
+
+    def home_tariff_status(self) -> dict[str, Any]:
+        off_peak = self.price_home_off_peak
+        if off_peak is None:
+            return {}
+        period = tariff_period(_txt(self.hass, self.home_tariff_entity))
+        return {
+            "home_tariff_period": period,
+            "home_tariff_price": off_peak if period == "off_peak" else self.price_home,
+        }
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        opts = {**entry.data, **entry.options}
         self.entry = entry
+        opts = self.opts
+        self._setup_signature = self._reload_signature()
         self.geocode_enabled = bool(opts.get(CONF_GEOCODE_ENABLED, True))
         self._geocode_lang_done: str | None = None  # ultima lingua geocodificata
         self._geocode_busy = False  # passata di backfill in corso
@@ -653,15 +686,10 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
 
         self.capacity = _f(opts.get(CONF_CAPACITY), 60.0) or 60.0
         self.target_soc = _f(opts.get(CONF_TARGET_SOC), 80.0)
-        self.price_home = _f(opts.get(CONF_PRICE_HOME), 0.25)
         self.home_tariff_entity = opts.get(CONF_HOME_TARIFF_ENTITY) or ""
-        off_peak_price = _f(opts.get(CONF_PRICE_HOME_OFF_PEAK), -1.0)
-        self.price_home_off_peak = (
-            off_peak_price if self.home_tariff_entity and 0 <= off_peak_price <= 10 else None
-        )
         self._tariff_clock = (
             TariffClock(time.time(), _txt(hass, self.home_tariff_entity))
-            if self.price_home_off_peak is not None else None
+            if self.home_tariff_entity else None
         )
         self._tariff_counter_window = CounterTariffWindow()
         self._tariff_counter_ready = False
@@ -764,7 +792,6 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
         # fallback di configurazione: i number creati dall'integrazione hanno la precedenza
         self._cfg_capacity = self.capacity
         self._cfg_target_soc = self.target_soc
-        self._cfg_price_home = self.price_home
         self._cfg_price_public = self.price_public
         self._cfg_price_solar = self.price_solar
         self.setting_ids: dict[str, str] = {}
@@ -817,6 +844,7 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{entry.entry_id}",
+            config_entry=entry,
             update_interval=timedelta(
                 seconds=int(_f(opts.get(CONF_POLL_INTERVAL), 30)) or 30
             ),
@@ -968,7 +996,6 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
     def _apply_number_settings(self) -> None:
         self.capacity = self._setting_num("capacity", self._cfg_capacity) or self._cfg_capacity
         self.target_soc = self._setting_num("target", self._cfg_target_soc)
-        self.price_home = self._setting_num("price_home", self._cfg_price_home)
         self.price_public = self._setting_num("price_public", self._cfg_price_public)
         self.price_solar = self._setting_num("price_solar", self._cfg_price_solar)
         self.assicurazione_costo = self._setting_num("assic_costo", self.assicurazione_costo)
@@ -1423,8 +1450,14 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
                 wb_off_peak_kwh = wb_delta * share
             if charging_wb and wb_delta > 0 and plug_ours:
                 prezzo = self._price_for_zone(location or "home")
-                if self.price_home_off_peak is not None and (location or "home") == "home":
-                    aggiunta = grid_cost(wb_delta, wb_off_peak_kwh, prezzo, self.price_home_off_peak)
+                off_peak_price = self.price_home_off_peak
+                if off_peak_price is not None and (location or "home") == "home":
+                    session = self.charge_session
+                    if session and session.get("zone") == "home":
+                        # Use the same rates as the saved session, even if the user edits them mid-charge.
+                        prezzo = _f(session.get("prezzo"), prezzo)
+                        off_peak_price = _f(session.get("price_off_peak"), prezzo)
+                    aggiunta = grid_cost(wb_delta, wb_off_peak_kwh, prezzo, off_peak_price)
                 else:
                     aggiunta = wb_delta * prezzo
                 for p in PERIODS:
@@ -1539,8 +1572,9 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
                     "odometro_inizio": odometer,
                     "prezzo": self._price_for_zone(z_start),
                 }
-                if z_start.lower() == "home" and self.price_home_off_peak is not None:
-                    self.charge_session["price_off_peak"] = self.price_home_off_peak
+                off_peak_price = self.price_home_off_peak
+                if z_start.lower() == "home" and off_peak_price is not None:
+                    self.charge_session["price_off_peak"] = off_peak_price
                     # The first poll only establishes the baseline for this car.
                     self._tariff_counter_window.reset()
                 started_charge = True

@@ -910,6 +910,9 @@
       "price_home": {
         "name": "Home energy cost"
       },
+      "price_home_off_peak": {
+        "name": "Home off-peak energy price"
+      },
       "price_public": {
         "name": "Public charger cost"
       },

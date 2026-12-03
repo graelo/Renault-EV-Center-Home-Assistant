@@ -651,6 +651,7 @@ class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Wizard in tre passi."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
