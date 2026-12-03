@@ -10,16 +10,17 @@ from tariffs import CounterTariffWindow, TariffClock, grid_cost, is_off_peak, pa
 
 class HomeTariffsTest(unittest.TestCase):
     def test_zlinky_states(self):
-        for state in ("HEURES CREUSES", "  heures   creuses ", "HC", "HC.."):
+        for state in ("HEURE CREUSE", "HEURES CREUSES", "  heures   creuses ", "HC", "HC.."):
             with self.subTest(state=state):
                 self.assertTrue(is_off_peak(state))
-        for state in ("HEURES PLEINES", "HP..", "unknown", "unavailable", "", None):
+        for state in ("HEURE PLEINE", "HEURES PLEINES", "HP..", "unknown", "unavailable", "", None):
             with self.subTest(state=state):
                 self.assertFalse(is_off_peak(state))
 
     def test_tariff_period_for_display(self):
         for state, period in (
-            ("HEURES CREUSES", "off_peak"), ("  heures pleines ", "peak"), ("HP..", "peak"),
+            ("HEURE CREUSE", "off_peak"), ("HEURES CREUSES", "off_peak"),
+            ("HEURE PLEINE", "peak"), ("  heures pleines ", "peak"), ("HP..", "peak"),
             ("unknown", "fallback"), ("unavailable", "fallback"), ("unexpected", "fallback"),
         ):
             with self.subTest(state=state):
@@ -32,11 +33,11 @@ class HomeTariffsTest(unittest.TestCase):
             self.assertIsNone(parse_home_rate(rate))
 
     def test_counter_delta_crossing_tariff_boundary(self):
-        clock = TariffClock(0, "HEURES PLEINES")
+        clock = TariffClock(0, "HEURE PLEINE")
         meter = CounterTariffWindow()
         # The same meter reading spans two polls; do not throw away the first interval.
         self.assertEqual(meter.sample(*clock.sample(12), delta=0), 0)
-        clock.observe(15, "HEURES CREUSES")
+        clock.observe(15, "HEURE CREUSE")
         share = meter.sample(*clock.sample(60), delta=4)
         self.assertEqual(4 * share, 3)
         self.assertAlmostEqual(grid_cost(4, 4 * share, 0.30, 0.20), 0.90)

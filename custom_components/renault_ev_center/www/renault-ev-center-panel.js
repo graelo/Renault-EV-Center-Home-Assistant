@@ -3456,12 +3456,12 @@ I18N.hr = {"nav_p12":"🧠 Auto spreman","h3_apprendimento":"🧠 Učenje","lrn_
   PHRASES.forEach(([s, m]) => { if (ph[s]) m.hr = ph[s]; });
 })();
 const HOME_TARIFF_LABELS = {
-  it: ["Tariffa casa", "Tariffa casa — ore di punta", "Tariffa casa — ore fuori punta", "Attiva: ore di punta", "Attiva: ore fuori punta", "Sensore non disponibile · tariffa di punta", "Tariffa salvata", "Tariffa non salvata (0–10 €/kWh)"],
-  en: ["Home rate", "Home rate — peak", "Home rate — off-peak", "Active: peak", "Active: off-peak", "Sensor unavailable · peak rate applied", "Rate saved", "Rate not saved (0–10 €/kWh)"],
-  fr: ["Tarif maison", "Tarif maison — heures pleines", "Tarif maison — heures creuses", "Actif : heures pleines", "Actif : heures creuses", "Capteur indisponible · tarif HP appliqué", "Tarif enregistré", "Tarif non enregistré (0–10 €/kWh)"],
-  es: ["Tarifa hogar", "Tarifa hogar — horas punta", "Tarifa hogar — horas valle", "Activa: horas punta", "Activa: horas valle", "Sensor no disponible · se aplica tarifa punta", "Tarifa guardada", "Tarifa no guardada (0–10 €/kWh)"],
-  de: ["Haushaltstarif", "Haushaltstarif — Hochtarif", "Haushaltstarif — Niedertarif", "Aktiv: Hochtarif", "Aktiv: Niedertarif", "Sensor nicht verfügbar · Hochtarif gilt", "Tarif gespeichert", "Tarif nicht gespeichert (0–10 €/kWh)"],
-  hr: ["Kućna tarifa", "Kućna tarifa — viša", "Kućna tarifa — niža", "Aktivna: viša tarifa", "Aktivna: niža tarifa", "Senzor nedostupan · primjenjuje se viša tarifa", "Tarifa spremljena", "Tarifa nije spremljena (0–10 €/kWh)"],
+  it: ["Tariffa casa", "Tariffa casa — ore di punta", "Tariffa casa — ore fuori punta", "Attiva: ore di punta", "Attiva: ore fuori punta", "Fascia oraria sconosciuta · tariffa di punta applicata", "Tariffa salvata", "Tariffa non salvata (0–10 €/kWh)"],
+  en: ["Home rate", "Home rate — peak", "Home rate — off-peak", "Active: peak", "Active: off-peak", "Tariff period unknown · peak rate applied", "Rate saved", "Rate not saved (0–10 €/kWh)"],
+  fr: ["Tarif maison", "Tarif maison — heures pleines", "Tarif maison — heures creuses", "Actif : heures pleines", "Actif : heures creuses", "Période tarifaire inconnue · tarif HP appliqué", "Tarif enregistré", "Tarif non enregistré (0–10 €/kWh)"],
+  es: ["Tarifa hogar", "Tarifa hogar — horas punta", "Tarifa hogar — horas valle", "Activa: horas punta", "Activa: horas valle", "Periodo tarifario desconocido · se aplica tarifa punta", "Tarifa guardada", "Tarifa no guardada (0–10 €/kWh)"],
+  de: ["Haushaltstarif", "Haushaltstarif — Hochtarif", "Haushaltstarif — Niedertarif", "Aktiv: Hochtarif", "Aktiv: Niedertarif", "Tarifzeit unbekannt · Hochtarif gilt", "Tarif gespeichert", "Tarif nicht gespeichert (0–10 €/kWh)"],
+  hr: ["Kućna tarifa", "Kućna tarifa — viša", "Kućna tarifa — niža", "Aktivna: viša tarifa", "Aktivna: niža tarifa", "Tarifno razdoblje nepoznato · primjenjuje se viša tarifa", "Tarifa spremljena", "Tarifa nije spremljena (0–10 €/kWh)"],
 };
 for (const [lang, labels] of Object.entries(HOME_TARIFF_LABELS)) {
   const keys = ["home_rate", "home_peak", "home_off_peak", "tariff_peak", "tariff_off_peak", "tariff_fallback", "home_rate_saved", "home_rate_error"];

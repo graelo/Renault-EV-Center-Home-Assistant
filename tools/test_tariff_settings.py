@@ -118,8 +118,8 @@ async def test_settings():
             assert await async_migrate_entry(hass, megane) and hp.native_value == 0.30
             reload.assert_not_awaited()
 
-            for state, period, rate in [('HEURES CREUSES', 'off_peak', 0.20),
-                                        ('HEURES PLEINES', 'peak', 0.30),
+            for state, period, rate in [('HEURE CREUSE', 'off_peak', 0.20),
+                                        ('HEURE PLEINE', 'peak', 0.30),
                                         ('unavailable', 'fallback', 0.30)]:
                 hp.async_write_ha_state.reset_mock()
                 hass.states.async_set(tariff_entity, state)

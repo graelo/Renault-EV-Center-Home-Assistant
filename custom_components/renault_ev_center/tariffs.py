@@ -13,11 +13,11 @@ def parse_home_rate(value: object) -> float | None:
 
 
 def tariff_period(state: str | None) -> str:
-    # ZLinky publishes full names; older TIC meters may expose HC../HP..
+    # ZLinky full names can be singular or plural; older TIC meters may expose HC../HP..
     normalized = " ".join((state or "").upper().split())
-    if normalized in {"HEURES CREUSES", "HC", "HC.."}:
+    if normalized in {"HEURE CREUSE", "HEURES CREUSES", "HC", "HC.."}:
         return "off_peak"
-    if normalized in {"HEURES PLEINES", "HP", "HP.."}:
+    if normalized in {"HEURE PLEINE", "HEURES PLEINES", "HP", "HP.."}:
         return "peak"
     return "fallback"
 

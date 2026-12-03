@@ -141,7 +141,7 @@
       eq(home.value, '0.235', 'integration rate change reflected in dashboard');
       eq(status.textContent.startsWith('Actif : heures pleines'), true, 'active HP status');
       refreshPeriod('fallback', 0.235, '0.235');
-      eq(status.textContent.startsWith('Capteur indisponible · tarif HP appliqué'), true, 'ZLinky fallback status');
+      eq(status.textContent.startsWith('Période tarifaire inconnue · tarif HP appliqué'), true, 'ZLinky fallback status');
       refreshPeriod(null, null);
       eq([hc.disabled, status.hidden], [true, true], 'removed tariff leaves one rate');
     }

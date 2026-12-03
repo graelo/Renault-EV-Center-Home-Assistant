@@ -65,8 +65,9 @@ et/ou **« € dépensés avant »** (voir §4.2 — sinon les économies parais
 #### Heures creuses / heures pleines à domicile (facultatif)
 
 Dans **Renault EV Center → Configurer → Prix de l’énergie**, choisissez le capteur ZLinky qui affiche
-`HEURES CREUSES` ou `HEURES PLEINES` comme **Capteur de période tarifaire**. Renseignez le prix en
-heures creuses en €/kWh. Le **Prix énergie maison** existant sert de tarif heures pleines.
+`HEURE CREUSE` ou `HEURE PLEINE` (les formes au pluriel sont aussi reconnues) comme **Capteur de période
+tarifaire**. Renseignez le prix en heures creuses en €/kWh. Le **Prix énergie maison** existant sert de
+tarif heures pleines.
 Pour deux véhicules, répétez la configuration sur chaque entrée ; le même capteur ZLinky peut servir aux deux.
 
 Les deux tarifs sont aussi modifiables dans **Réglages → Prix de l’énergie** du tableau de bord.
