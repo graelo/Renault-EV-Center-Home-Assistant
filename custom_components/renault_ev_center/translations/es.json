@@ -304,6 +304,9 @@
           "model": "Modelo del coche — 1ª opción: define la imagen",
           "create_dashboard": "Crear el panel en la barra lateral automáticamente"
         },
+        "data_description": {
+          "create_dashboard": "Desactiva esta opción si usas tu propio panel. No se eliminan los paneles existentes."
+        },
         "sections": {
           "car": {
             "name": "🚗 Coche",

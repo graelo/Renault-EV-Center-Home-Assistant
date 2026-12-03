@@ -779,5 +779,6 @@ class RenaultMateOptionsFlow(config_entries.OptionsFlow):
                 **_car_schema(base, _flow_lang(self.hass)).schema,
                 **_wallbox_schema(base, str(base.get(CONF_PROFILE) or DEFAULT_PROFILE)).schema,
                 **_settings_schema(base, _flow_lang(self.hass)).schema,
+                vol.Required(CONF_CREATE_DASHBOARD, default=base.get(CONF_CREATE_DASHBOARD, True)): BooleanSelector(),
             }),
         )

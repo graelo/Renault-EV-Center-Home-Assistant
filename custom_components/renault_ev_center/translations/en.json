@@ -304,6 +304,9 @@
           "model": "Car model — 1st choice: sets the picture",
           "create_dashboard": "Create the dashboard in the sidebar automatically"
         },
+        "data_description": {
+          "create_dashboard": "Turn this off if you manage your own dashboard. Existing dashboards are not deleted."
+        },
         "sections": {
           "car": {
             "name": "🚗 Car",

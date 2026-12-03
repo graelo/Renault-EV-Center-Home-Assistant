@@ -304,6 +304,9 @@
           "model": "Modello dell'auto — 1ª scelta: imposta la foto",
           "create_dashboard": "Crea automaticamente la dashboard nella barra laterale"
         },
+        "data_description": {
+          "create_dashboard": "Disattiva questa opzione se usi una dashboard personalizzata. Le dashboard esistenti non vengono eliminate."
+        },
         "sections": {
           "car": {
             "name": "🚗 L'auto",

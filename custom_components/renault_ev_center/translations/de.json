@@ -304,6 +304,9 @@
           "model": "Automodell — 1. Wahl: legt das Bild fest",
           "create_dashboard": "Dashboard in der Seitenleiste automatisch erstellen"
         },
+        "data_description": {
+          "create_dashboard": "Deaktiviere diese Option, wenn du ein eigenes Dashboard verwendest. Bestehende Dashboards werden nicht gelöscht."
+        },
         "sections": {
           "car": {
             "name": "🚗 Auto",

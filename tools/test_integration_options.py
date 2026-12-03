@@ -1,8 +1,8 @@
-"""Exercise tariff settings with HA Core, without booting a full installation.
+"""Exercise integration options with HA Core, without booting a full installation.
 
 Run from the repo root (current release and minimum supported release):
-uv run --no-project --python 3.14 --with 'homeassistant==2026.12.0' python tools/test_tariff_settings.py
-uv run --no-project --python 3.13 --with 'homeassistant==2025.11.3' --with 'pycares<5' python tools/test_tariff_settings.py
+uv run --no-project --python 3.14 --with 'homeassistant==2026.12.0' python tools/test_integration_options.py
+uv run --no-project --python 3.13 --with 'homeassistant==2025.11.3' --with 'pycares<5' python tools/test_integration_options.py
 """
 
 import asyncio
@@ -22,9 +22,10 @@ from homeassistant.helpers.restore_state import async_get as async_get_restore_s
 from homeassistant.util.dt import utcnow
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from custom_components.renault_ev_center import _async_update_listener, async_migrate_entry
+from custom_components import renault_ev_center as integration
 from custom_components.renault_ev_center.config_flow import RenaultMateOptionsFlow
 from custom_components.renault_ev_center.const import (
+    CONF_CREATE_DASHBOARD,
     CONF_HOME_TARIFF_ENTITY as SENSOR,
     CONF_PRICE_HOME as HP,
     CONF_PRICE_HOME_OFF_PEAK as HC,
@@ -81,13 +82,13 @@ async def test_settings():
             'last_seen': utcnow().isoformat(),
         }])
         await restore_state.async_load()
-        assert await async_migrate_entry(hass, megane)
+        assert await integration.async_migrate_entry(hass, megane)
         assert megane.options[HP] == 0.18 and megane.minor_version == 2
 
         coordinator = RenaultMateCoordinator(hass, megane)
         coordinator.async_request_refresh = AsyncMock()
         hass.data[DOMAIN] = {megane.entry_id: coordinator}
-        unsubscribe = megane.add_update_listener(_async_update_listener)
+        unsubscribe = megane.add_update_listener(integration._async_update_listener)
         remove = coordinator.start_source_listeners()
         hp, hc = HomeTariffNumber(coordinator, HP), HomeTariffNumber(coordinator, HC)
         hp.hass = hc.hass = hass
@@ -115,7 +116,7 @@ async def test_settings():
             await hass.async_block_till_done()
             assert hp.native_value == 0.30 and hc.native_value == 0.20
             # A stale legacy restore record can never overwrite a later edit.
-            assert await async_migrate_entry(hass, megane) and hp.native_value == 0.30
+            assert await integration.async_migrate_entry(hass, megane) and hp.native_value == 0.30
             reload.assert_not_awaited()
 
             for state, period, rate in [('HEURE CREUSE', 'off_peak', 0.20),
@@ -149,6 +150,49 @@ async def test_settings():
         remove()
 
 
+async def test_dashboard_option():
+    with TemporaryDirectory() as tmp:
+        hass = HomeAssistant(tmp)
+        hass.config_entries = ConfigEntries(hass, {})
+        loader.async_setup(hass)
+        await async_load_base_functionality(hass)
+        megane, r5 = make_entry('Mégane', {}), make_entry('R5', {})
+        with patch.object(hass.config_entries, 'async_setup', new_callable=AsyncMock):
+            await hass.config_entries.async_add(megane)
+            await hass.config_entries.async_add(r5)
+
+        async def dashboard_default(entry):
+            form = await new_flow(hass, entry).async_step_init()
+            return next(k.default() for k in form['data_schema'].schema if k.schema == CONF_CREATE_DASHBOARD)
+
+        assert await dashboard_default(megane) is True
+        result = await new_flow(hass, megane).async_step_init({CONF_CREATE_DASHBOARD: False})
+        hass.config_entries.async_update_entry(megane, options=result['data'])
+        assert await dashboard_default(megane) is False
+        assert await dashboard_default(r5) is True
+        result = await new_flow(hass, megane).async_step_init({'prices': {HP: 0.24}})
+        hass.config_entries.async_update_entry(megane, options=result['data'])
+        assert megane.options[CONF_CREATE_DASHBOARD] is False
+
+        with (
+            patch.object(integration, 'RenaultMateCoordinator', autospec=True),
+            patch.object(integration, '_integration_version', new_callable=AsyncMock, return_value='test'),
+            patch.object(hass.config_entries, 'async_forward_entry_setups', new_callable=AsyncMock),
+            patch.object(integration, 'async_setup_dashboard', new_callable=AsyncMock) as create,
+            patch.object(integration, 'async_remove_dashboard', new_callable=AsyncMock) as remove,
+            patch.object(integration, 'async_register_static', new_callable=AsyncMock),
+            patch.object(integration, 'register_card_resource', new_callable=AsyncMock) as resource,
+        ):
+            assert await integration.async_setup_entry(hass, megane)
+            create.assert_not_awaited()
+            remove.assert_not_awaited()
+            resource.assert_awaited_once_with(hass)
+            assert await integration.async_setup_entry(hass, r5)
+            create.assert_awaited_once()
+            assert create.await_args.args[1] is r5
+
+
 if __name__ == '__main__':
     asyncio.run(test_settings())
-    print('Home Assistant tariff settings, migration, and charge accounting passed.')
+    asyncio.run(test_dashboard_option())
+    print('Home Assistant tariff settings, charge accounting, and dashboard option passed.')

@@ -304,6 +304,9 @@
           "model": "Modèle — 1er choix : définit l'image",
           "create_dashboard": "Créer le tableau de bord automatiquement"
         },
+        "data_description": {
+          "create_dashboard": "Désactivez cette option si vous utilisez votre propre tableau de bord. Les tableaux de bord existants ne sont pas supprimés."
+        },
         "sections": {
           "car": {
             "name": "🚗 Voiture",

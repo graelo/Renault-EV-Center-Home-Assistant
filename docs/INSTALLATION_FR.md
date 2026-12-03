@@ -83,9 +83,16 @@ passées ne sont pas recalculés. Pour revenir au tarif unique, retirez le capte
 
 ## 3. Tableaux de bord
 
-Si vous avez coché **Créer le tableau de bord automatiquement**, il apparaît seul dans la barre latérale (panneau 3D
-avec les 11 vues). Sinon — ou s'il a été supprimé — lancez le service `renault_ev_center.create_dashboard`
-(Outils développeur → Actions) : il reconstruit les panneaux des véhicules configurés en les liant à leur entrée Renault EV Center. Sauvegardez d'abord vos modifications éventuelles : cette action régénère les vues.
+Si **Créer le tableau de bord automatiquement** est activé, chaque véhicule a son tableau de bord
+dans la barre latérale. Pour utiliser uniquement votre propre tableau de bord (par exemple, une vue
+par véhicule), désactivez cette option dans **Renault EV Center → Configurer** pour chaque véhicule.
+Cela empêche la recréation au redémarrage ou au rechargement de l’intégration. Les tableaux de bord
+existants ne sont pas supprimés : vous pouvez masquer ou supprimer uniquement les tableaux de bord
+générés dans **Paramètres → Tableaux de bord**, sans supprimer les entrées Renault EV Center.
+
+Pour recréer les panneaux à la demande, le service `renault_ev_center.create_dashboard` reste disponible
+dans **Outils de développement → Actions**, même si la création automatique est désactivée.
+Sauvegardez d'abord vos modifications éventuelles : cette action régénère les vues.
 
 Pour une carte `custom:renault-ev-center-panel` configurée en YAML, reprenez le champ `entry_id`
 de la carte générée du véhicule (éditeur de configuration brute du tableau de bord).

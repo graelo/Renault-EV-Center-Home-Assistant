@@ -304,6 +304,9 @@
           "model": "Model auta — prvi odabir: određuje sliku",
           "create_dashboard": "Automatski stvori dashboard u bočnoj traci"
         },
+        "data_description": {
+          "create_dashboard": "Isključite ovu opciju ako koristite vlastitu nadzornu ploču. Postojeće ploče neće se izbrisati."
+        },
         "sections": {
           "car": {
             "name": "🚗 Auto",
