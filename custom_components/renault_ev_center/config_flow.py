@@ -100,6 +100,8 @@ from .const import (
     CONF_PLUG_ENTITY,
     CONF_POLL_INTERVAL,
     CONF_PRICE_HOME,
+    CONF_HOME_TARIFF_ENTITY,
+    CONF_PRICE_HOME_OFF_PEAK,
     CONF_PRICE_PUBLIC,
     CONF_PRICE_SOLAR,
     CONF_ZONE_PRICES,
@@ -540,6 +542,13 @@ def _settings_schema(defaults: dict[str, Any], lang: str = "it") -> vol.Schema:
         vol.Required("prices"): section(vol.Schema({
             vol.Required(CONF_PRICE_HOME, default=defaults.get(CONF_PRICE_HOME, DEFAULT_PRICE_HOME)): NumberSelector(
                 NumberSelectorConfig(min=0, max=10, step=0.001, unit_of_measurement="€/kWh", mode=NumberSelectorMode.BOX)),
+            vol.Optional(CONF_HOME_TARIFF_ENTITY, description={
+                "suggested_value": defaults.get(CONF_HOME_TARIFF_ENTITY) or None,
+            }): EntitySelector(EntitySelectorConfig(domain="sensor")),
+            vol.Optional(CONF_PRICE_HOME_OFF_PEAK, description={
+                "suggested_value": defaults.get(CONF_PRICE_HOME_OFF_PEAK),
+            }): NumberSelector(
+                NumberSelectorConfig(min=0, max=10, step=0.001, unit_of_measurement="€/kWh", mode=NumberSelectorMode.BOX)),
             vol.Required(CONF_PRICE_PUBLIC, default=defaults.get(CONF_PRICE_PUBLIC, DEFAULT_PRICE_PUBLIC)): NumberSelector(
                 NumberSelectorConfig(min=0, max=10, step=0.001, unit_of_measurement="€/kWh", mode=NumberSelectorMode.BOX)),
             vol.Required(CONF_PRICE_SOLAR, default=defaults.get(CONF_PRICE_SOLAR, DEFAULT_PRICE_SOLAR)): NumberSelector(
@@ -632,6 +641,12 @@ def _settings_schema(defaults: dict[str, Any], lang: str = "it") -> vol.Schema:
     })
 
 
+def _tariff_errors(data: dict[str, Any]) -> dict[str, str]:
+    if data.get(CONF_HOME_TARIFF_ENTITY) and data.get(CONF_PRICE_HOME_OFF_PEAK) is None:
+        return {"base": "home_off_peak_price_required"}
+    return {}
+
+
 class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Wizard in tre passi."""
 
@@ -658,9 +673,11 @@ class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None):
         """Schermata UNICA di configurazione: tutte le sezioni (come le Opzioni)."""
-        if user_input is not None:
-            user_input = _flat(user_input)
-            _collect_zone_prices(user_input)
+        defaults = _flat(user_input) if user_input is not None else {}
+        _collect_zone_prices(defaults)
+        errors = _tariff_errors(defaults)
+        if user_input is not None and not errors:
+            user_input = defaults
             # rifiuta la seconda entry che produrrebbe lo STESSO prefisso
             # (→ entità col suffisso `_2`, dashboard che punta a quelle vecchie)
             nuovo = _slug_name(user_input.get(CONF_NAME))
@@ -709,12 +726,12 @@ class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # schermata unica: auto + comandi + wallbox (dal profilo) + tutte le impostazioni
         prof = self._profile()
         schema: dict[Any, Any] = {
-            **_car_schema({}).schema,
-            **_wallbox_schema({}, prof).schema,
-            **_settings_schema({}, _flow_lang(self.hass)).schema,
-            vol.Required(CONF_CREATE_DASHBOARD, default=True): BooleanSelector(),
+            **_car_schema(defaults).schema,
+            **_wallbox_schema(defaults, prof).schema,
+            **_settings_schema(defaults, _flow_lang(self.hass)).schema,
+            vol.Required(CONF_CREATE_DASHBOARD, default=defaults.get(CONF_CREATE_DASHBOARD, True)): BooleanSelector(),
         }
-        return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema))
+        return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema), errors=errors)
 
     @staticmethod
     @callback
@@ -734,9 +751,14 @@ class RenaultMateOptionsFlow(config_entries.OptionsFlow):
                    CONF_SCAD_BOLLO, CONF_SCAD_REVISIONE, CONF_SCAD_ASSICURAZIONE):
             if _k in base:
                 base[_k] = _norm_date(base[_k])
+        errors = {}
         if user_input is not None:
             data = _flat(user_input)
             _collect_zone_prices(data)
+            if "prices" in user_input:
+                # The entity selector omits its key when cleared; don't restore the old mapping.
+                data.setdefault(CONF_HOME_TARIFF_ENTITY, "")
+                data.setdefault(CONF_PRICE_HOME_OFF_PEAK, None)
             _capacity_for_model(data)
             # I campi dentro una sezione collapsed possono NON essere riusati dal
             # form: async_create_entry(data=...) SOSTITUISCE entry.options, quindi
@@ -745,9 +767,13 @@ class RenaultMateOptionsFlow(config_entries.OptionsFlow):
             # un valore esplicitamente vuoto (None/"") resta vuoto.
             for k, v in base.items():
                 data.setdefault(k, v)
-            return self.async_create_entry(title="", data=data)
+            errors = _tariff_errors(data)
+            if not errors:
+                return self.async_create_entry(title="", data=data)
+            base = data
         return self.async_show_form(
             step_id="init",
+            errors=errors,
             data_schema=vol.Schema({
                 **_car_schema(base, _flow_lang(self.hass)).schema,
                 **_wallbox_schema(base, str(base.get(CONF_PROFILE) or DEFAULT_PROFILE)).schema,

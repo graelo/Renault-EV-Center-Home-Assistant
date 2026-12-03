@@ -1,6 +1,9 @@
 {
   "title": "Renault EV Center",
   "config": {
+    "error": {
+      "home_off_peak_price_required": "Enter an off-peak price when a home tariff sensor is selected."
+    },
     "step": {
       "user": {
         "title": "🧩 Installation profile",
@@ -164,7 +167,9 @@
           "prices": {
             "name": "💶 Energy prices",
             "data": {
-              "price_home": "Home energy price",
+              "price_home": "Home energy price (flat rate or peak)",
+              "home_tariff_entity": "Home tariff sensor (optional, e.g. ZLinky)",
+              "price_home_off_peak": "Home off-peak energy price",
               "price_public": "Public charger price",
               "price_solar": "Solar cost (0 = free)",
               "solar_zone": "Solar/BEB zone name (empty = none)",
@@ -288,6 +293,9 @@
     }
   },
   "options": {
+    "error": {
+      "home_off_peak_price_required": "Enter an off-peak price when a home tariff sensor is selected."
+    },
     "step": {
       "init": {
         "title": "Renault EV Center — Options",
@@ -383,7 +391,9 @@
           "prices": {
             "name": "💶 Energy prices",
             "data": {
-              "price_home": "Home energy price",
+              "price_home": "Home energy price (flat rate or peak)",
+              "home_tariff_entity": "Home tariff sensor (optional, e.g. ZLinky)",
+              "price_home_off_peak": "Home off-peak energy price",
               "price_public": "Public charger price",
               "price_solar": "Solar cost (0 = free)",
               "solar_zone": "Solar/BEB zone name (empty = none)",

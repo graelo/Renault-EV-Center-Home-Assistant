@@ -62,6 +62,21 @@ Capacité batterie, SoC cible, tarifs domicile/public/solaire, zone solaire, int
 Si la voiture a **déjà roulé** avant l'installation, remplissez aussi **« kWh rechargés avant »**
 et/ou **« € dépensés avant »** (voir §4.2 — sinon les économies paraissent gonflées).
 
+#### Heures creuses / heures pleines à domicile (facultatif)
+
+Dans **Renault EV Center → Configurer → Prix de l’énergie**, choisissez le capteur ZLinky qui affiche
+`HEURES CREUSES` ou `HEURES PLEINES` comme **Capteur de période tarifaire**. Renseignez le prix en
+heures creuses en €/kWh. Le **Prix énergie maison** existant sert de tarif heures pleines ; si le
+réglage a déjà été modifié, vérifiez aussi la valeur de l’entité de prix maison du véhicule.
+Pour deux véhicules, répétez la configuration sur chaque entrée ; le même capteur ZLinky peut servir aux deux.
+
+Pour les nouvelles sessions, l’intégration répartit les kWh relevés par la wallbox aux changements de
+période. Entre deux relevés de compteur, la répartition est estimée au prorata du temps. Le rabais
+ne s’applique qu’à l’énergie réseau si la mesure réseau/solaire est configurée. L’énergie dont la
+période est inconnue (capteur indisponible, arrêt de HA ou estimation d’après le SoC sans relevé de
+wallbox) reste au prix maison. Les recharges publiques, les tarifs des autres zones et les sessions
+passées ne sont pas recalculés. Pour revenir au tarif unique, retirez le capteur du champ.
+
 ## 3. Tableaux de bord
 
 Si vous avez coché **Créer le tableau de bord automatiquement**, il apparaît seul dans la barre latérale (panneau 3D

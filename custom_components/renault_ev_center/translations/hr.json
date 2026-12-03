@@ -1,6 +1,9 @@
 {
   "title": "Renault EV Center",
   "config": {
+    "error": {
+      "home_off_peak_price_required": "Unesite cijenu niže tarife ako odaberete senzor tarifnog razdoblja."
+    },
     "step": {
       "user": {
         "title": "🧩 Instalacijski profil",
@@ -164,7 +167,9 @@
           "prices": {
             "name": "💶 Cijene energije",
             "data": {
-              "price_home": "Cijena struje kod kuće",
+              "price_home": "Cijena struje kod kuće (jedinstvena ili viša tarifa)",
+              "home_tariff_entity": "Senzor tarifnog razdoblja (neobavezno, npr. ZLinky)",
+              "price_home_off_peak": "Cijena struje kod kuće po nižoj tarifi",
               "price_public": "Cijena javne punionice",
               "price_solar": "Cijena solara (0 = besplatno)",
               "solar_zone": "Naziv solarne zone (prazno = nema)",
@@ -288,6 +293,9 @@
     }
   },
   "options": {
+    "error": {
+      "home_off_peak_price_required": "Unesite cijenu niže tarife ako odaberete senzor tarifnog razdoblja."
+    },
     "step": {
       "init": {
         "title": "Renault EV Center — Opcije",
@@ -383,7 +391,9 @@
           "prices": {
             "name": "💶 Cijene energije",
             "data": {
-              "price_home": "Cijena struje kod kuće",
+              "price_home": "Cijena struje kod kuće (jedinstvena ili viša tarifa)",
+              "home_tariff_entity": "Senzor tarifnog razdoblja (neobavezno, npr. ZLinky)",
+              "price_home_off_peak": "Cijena struje kod kuće po nižoj tarifi",
               "price_public": "Cijena javne punionice",
               "price_solar": "Cijena solara (0 = besplatno)",
               "solar_zone": "Naziv solarne zone (prazno = nema)",

@@ -1,6 +1,9 @@
 {
   "title": "Renault EV Center",
   "config": {
+    "error": {
+      "home_off_peak_price_required": "Introduce el precio en horas valle si seleccionas un sensor de periodo tarifario."
+    },
     "step": {
       "user": {
         "title": "🧩 Perfil de instalación",
@@ -164,7 +167,9 @@
           "prices": {
             "name": "💶 Precios de energía",
             "data": {
-              "price_home": "Precio de energía del hogar",
+              "price_home": "Precio de energía del hogar (tarifa plana o punta)",
+              "home_tariff_entity": "Sensor de periodo tarifario (opcional, p. ej., ZLinky)",
+              "price_home_off_peak": "Precio de energía del hogar en horas valle",
               "price_public": "Precio del punto de carga público",
               "price_solar": "Coste solar (0 = gratis)",
               "solar_zone": "Nombre de zona Solar/BEB (vacío = ninguna)",
@@ -288,6 +293,9 @@
     }
   },
   "options": {
+    "error": {
+      "home_off_peak_price_required": "Introduce el precio en horas valle si seleccionas un sensor de periodo tarifario."
+    },
     "step": {
       "init": {
         "title": "Renault EV Center — Opciones",
@@ -383,7 +391,9 @@
           "prices": {
             "name": "💶 Precios de energía",
             "data": {
-              "price_home": "Precio de energía del hogar",
+              "price_home": "Precio de energía del hogar (tarifa plana o punta)",
+              "home_tariff_entity": "Sensor de periodo tarifario (opcional, p. ej., ZLinky)",
+              "price_home_off_peak": "Precio de energía del hogar en horas valle",
               "price_public": "Precio del punto de carga público",
               "price_solar": "Coste solar (0 = gratis)",
               "solar_zone": "Nombre de zona Solar/BEB (vacío = ninguna)",

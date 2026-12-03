@@ -1,6 +1,9 @@
 {
   "title": "Renault EV Center",
   "config": {
+    "error": {
+      "home_off_peak_price_required": "Gib einen Niedertarifpreis ein, wenn du einen Sensor für die Tarifzeit auswählst."
+    },
     "step": {
       "user": {
         "title": "🧩 Installationsprofil",
@@ -164,7 +167,9 @@
           "prices": {
             "name": "💶 Energiepreise",
             "data": {
-              "price_home": "Hausenergiepreis",
+              "price_home": "Hausstrompreis (Einheitstarif oder Hochtarif)",
+              "home_tariff_entity": "Sensor für die Tarifzeit (optional, z. B. ZLinky)",
+              "price_home_off_peak": "Hausstrompreis im Niedertarif",
               "price_public": "Preis öffentliche Ladesäule",
               "price_solar": "Solarkosten (0 = kostenlos)",
               "solar_zone": "Name der Solar/BEB-Zone (leer = keine)",
@@ -288,6 +293,9 @@
     }
   },
   "options": {
+    "error": {
+      "home_off_peak_price_required": "Gib einen Niedertarifpreis ein, wenn du einen Sensor für die Tarifzeit auswählst."
+    },
     "step": {
       "init": {
         "title": "Renault EV Center — Optionen",
@@ -383,7 +391,9 @@
           "prices": {
             "name": "💶 Energiepreise",
             "data": {
-              "price_home": "Hausenergiepreis",
+              "price_home": "Hausstrompreis (Einheitstarif oder Hochtarif)",
+              "home_tariff_entity": "Sensor für die Tarifzeit (optional, z. B. ZLinky)",
+              "price_home_off_peak": "Hausstrompreis im Niedertarif",
               "price_public": "Preis öffentliche Ladesäule",
               "price_solar": "Solarkosten (0 = kostenlos)",
               "solar_zone": "Name der Solar/BEB-Zone (leer = keine)",

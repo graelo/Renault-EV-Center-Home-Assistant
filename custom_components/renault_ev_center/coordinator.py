@@ -14,7 +14,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -110,6 +110,8 @@ DEFAULT_WB_START_W,
     CONF_PLUG_ENTITY,
     CONF_POLL_INTERVAL,
     CONF_PRICE_HOME,
+    CONF_HOME_TARIFF_ENTITY,
+    CONF_PRICE_HOME_OFF_PEAK,
     CONF_PRICE_PUBLIC,
     CONF_PRICE_SOLAR,
     CONF_PRE_KWH,
@@ -170,6 +172,7 @@ from .departures import (
 from .meters import DeltaMeter, PeriodMeter, period_keys
 from .shadow import ShadowLog, decide
 from .store import MateStore
+from .tariffs import CounterTariffWindow, TariffClock, grid_cost
 from .trip_engine import TripEngine, aggregate, group_by_day
 
 _LOGGER = logging.getLogger(__name__)
@@ -651,6 +654,17 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
         self.capacity = _f(opts.get(CONF_CAPACITY), 60.0) or 60.0
         self.target_soc = _f(opts.get(CONF_TARGET_SOC), 80.0)
         self.price_home = _f(opts.get(CONF_PRICE_HOME), 0.25)
+        self.home_tariff_entity = opts.get(CONF_HOME_TARIFF_ENTITY) or ""
+        off_peak_price = _f(opts.get(CONF_PRICE_HOME_OFF_PEAK), -1.0)
+        self.price_home_off_peak = (
+            off_peak_price if self.home_tariff_entity and 0 <= off_peak_price <= 10 else None
+        )
+        self._tariff_clock = (
+            TariffClock(time.time(), _txt(hass, self.home_tariff_entity))
+            if self.price_home_off_peak is not None else None
+        )
+        self._tariff_counter_window = CounterTariffWindow()
+        self._tariff_counter_ready = False
         self.price_public = _f(opts.get(CONF_PRICE_PUBLIC), 0.45)
         self.price_solar = _f(opts.get(CONF_PRICE_SOLAR), 0.0)
         self.charging_eff = (_f(opts.get(CONF_CHARGING_EFFICIENCY), DEFAULT_EFFICIENCY) or 90) / 100.0
@@ -1275,9 +1289,26 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
             o.get(CONF_WB_POWER), o.get(CONF_WB_STATE),
         ]
         ids = [i for i in ids if i]
-        if not ids:
-            return lambda: None
-        return async_track_state_change_event(self.hass, ids, self._on_source_change)
+        unsubscribers = []
+        if ids:
+            unsubscribers.append(async_track_state_change_event(self.hass, ids, self._on_source_change))
+        if self._tariff_clock is not None:
+            self._tariff_clock.observe(time.time(), _txt(self.hass, self.home_tariff_entity))
+            unsubscribers.append(async_track_state_change_event(
+                self.hass, [self.home_tariff_entity], self._on_tariff_change,
+            ))
+
+        def unsubscribe() -> None:
+            for remove_listener in unsubscribers:
+                remove_listener()
+
+        return unsubscribe
+
+    @callback
+    def _on_tariff_change(self, event) -> None:
+        if self._tariff_clock is not None:
+            state = event.data.get("new_state")
+            self._tariff_clock.observe(event.time_fired.timestamp(), state.state if state else None)
 
     async def _on_source_change(self, event) -> None:  # noqa: ARG002
         # debounced dal coordinator: evita raffiche di aggiornamenti
@@ -1371,19 +1402,31 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
         temp_out = self._read_temp()
 
         # --- energia erogata in questo ciclo → accumula costi --------------------
-        wb_delta = 0.0
+        wb_delta = wb_off_peak_kwh = off_peak_seconds = 0.0
+        if self._tariff_clock is not None:
+            sample_seconds, off_peak_seconds = self._tariff_clock.sample(now.timestamp())
         if wb_enabled:
             counter = self._wb_counter()
             charging_wb = wb_state in WALLBOX_CHARGING_STATES
+            delta = None
             if counter is not None:
                 if self._wb_counter_ref is not None:
-                    d = counter - self._wb_counter_ref
-                    if 0 < d <= 10:
-                        wb_delta = d
+                    delta = counter - self._wb_counter_ref
+                    if 0 < delta <= 10:
+                        wb_delta = delta
                 self._wb_counter_ref = counter
+            if self._tariff_clock is not None:
+                # The first reading after a gap can include energy from anywhere in that gap.
+                tariff_delta = delta if self._tariff_counter_ready and delta is not None and delta <= 10 else None
+                self._tariff_counter_ready = counter is not None
+                share = self._tariff_counter_window.sample(sample_seconds, off_peak_seconds, tariff_delta)
+                wb_off_peak_kwh = wb_delta * share
             if charging_wb and wb_delta > 0 and plug_ours:
                 prezzo = self._price_for_zone(location or "home")
-                aggiunta = wb_delta * prezzo
+                if self.price_home_off_peak is not None and (location or "home") == "home":
+                    aggiunta = grid_cost(wb_delta, wb_off_peak_kwh, prezzo, self.price_home_off_peak)
+                else:
+                    aggiunta = wb_delta * prezzo
                 for p in PERIODS:
                     m = self.cost_meters[p]
                     if m["key"] != keys[p]:
@@ -1496,6 +1539,10 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
                     "odometro_inizio": odometer,
                     "prezzo": self._price_for_zone(z_start),
                 }
+                if z_start.lower() == "home" and self.price_home_off_peak is not None:
+                    self.charge_session["price_off_peak"] = self.price_home_off_peak
+                    # The first poll only establishes the baseline for this car.
+                    self._tariff_counter_window.reset()
                 started_charge = True
             if 0 < _f(battery) <= 100:
                 self.charge_session["soc_now"] = battery
@@ -1516,6 +1563,14 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
             self.charge_session["kwh_accum"] = round(
                 _f(self.charge_session.get("kwh_accum")) + wb_power * _dt_h, 4)
             self.charge_session["ts_last"] = _now_ts
+            tariff_sample = (
+                self._tariff_clock is not None and "price_off_peak" in self.charge_session
+                and not started_charge and plug_ours
+            )
+            off_peak_hours = min(off_peak_seconds / 3600.0, _dt_h) if tariff_sample else 0.0
+            if tariff_sample:
+                for key, energy in (("wb_hc", wb_off_peak_kwh), ("power_hc", wb_power * off_peak_hours)):
+                    self.charge_session[key] = _f(self.charge_session.get(key)) + energy
             # ripartizione per sorgente: la rete copre per prima (si paga), poi la
             # batteria di casa, il resto è fotovoltaico. Solo ricariche a casa.
             if str(self.charge_session.get("zone", "")).lower() == "home" and wb_power > 0:
@@ -1530,6 +1585,10 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
                     _f(self.charge_session.get("bat_accum")) + _bat_w * _dt_h / 1000.0, 4)
                 self.charge_session["fv_accum"] = round(
                     _f(self.charge_session.get("fv_accum")) + _fv_w * _dt_h / 1000.0, 4)
+                if tariff_sample:
+                    self.charge_session["grid_hc"] = (
+                        _f(self.charge_session.get("grid_hc")) + _rete_w * off_peak_hours / 1000.0
+                    )
             if (time.time() - self.charge_session["start_ts"]) > 26 * 3600:
                 finished_charge = self._finalize_charge(location, battery)
         elif self.charge_session is not None:
@@ -2531,11 +2590,22 @@ class RenaultMateCoordinator(DataUpdateCoordinator):
             src_fv = round(_f(s.get("fv_accum")) * _sc, 2)
             src_bat = round(_f(s.get("bat_accum")) * _sc, 2)
             src_rete = round(max(kwh - src_fv - src_bat, 0.0), 2)
-            # si paga solo la quota prelevata dalla rete; FV e batteria = prezzo FV
-            costo = round(src_rete * prezzo_rete
-                          + (src_fv + src_bat) * self.price_solar, 2)
-        else:
-            costo = round(kwh * prezzo_rete, 2)
+        grid_kwh = src_rete if split_ok else kwh
+        off_peak_kwh = 0.0
+        # No discount on energy inferred from SoC or measured while the wrong car was plugged in.
+        if (
+            tipo == "Casa" and "price_off_peak" in s
+            and origine != "casa_senza_misura" and s.get("plug_ok") is not False
+        ):
+            if split_ok:
+                off_peak_kwh = _f(s.get("grid_hc"))
+            elif _f(s.get("wb_accum")) > 0:
+                off_peak_kwh = _f(s.get("wb_hc"))
+            else:
+                off_peak_kwh = _f(s.get("power_hc"))
+        prezzo_hc = _f(s.get("price_off_peak"), prezzo_rete)
+        costo = round(grid_cost(grid_kwh, off_peak_kwh, prezzo_rete, prezzo_hc)
+                      + (src_fv + src_bat) * self.price_solar, 2)
         ts_start = datetime.fromtimestamp(s["start_ts"])
         record = {
             "id": s["id"],
