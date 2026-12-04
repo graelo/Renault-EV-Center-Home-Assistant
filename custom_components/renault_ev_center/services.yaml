@@ -94,12 +94,34 @@ set_notify_texts:
   name: Testi delle notifiche
   description: Personalizza i testi delle notifiche inviate dall'integrazione (avvio ricarica, fine ricarica, batteria bassa). Chiavi usate come titolo/messaggio predefinito.
   fields:
+    entry_id:
+      name: Veicolo
+      description: ID della voce Renault EV Center. Necessario se è configurato più di un veicolo.
+      selector:
+        config_entry:
+          integration: renault_ev_center
     texts:
       name: Testi
       description: 'Mappa chiave → testo. Chiavi: cs_title, cs_msg, cc_title, cc_body, lb_title, lb_msg. Il messaggio di fine ricarica accetta {zona}, {kwh}, {durata}, {soc0}, {soc1}, {costo}.'
       example: '{"cc_title": "🔋 Carica finita", "cc_body": "📍 {zona}\n⚡️ {kwh:.1f} kWh\n💰 €{costo:.2f}"}'
       selector:
         object:
+test_notification:
+  name: Invia notifica di prova
+  description: Invia una notifica con dati di esempio tramite il servizio del veicolo, senza attendere un evento reale.
+  fields:
+    entry_id:
+      name: Veicolo
+      description: Necessario se è configurato più di un veicolo.
+      selector:
+        config_entry:
+          integration: renault_ev_center
+    tipo:
+      name: Tipo di notifica
+      default: cs
+      selector:
+        select:
+          options: [cs, cc, lb, sum, ready, dead, bal, sol, gse_stop, gse_go]
 export_data:
   name: Esporta tutti i dati
   description: Scrive viaggi, ricariche, storico giornaliero e contatori in un unico JSON in config/renault_ev_center_export. Restituisce il percorso del file.
@@ -217,6 +239,12 @@ set_low_soc_days:
   name: Giorni avviso batteria bassa
   description: Imposta in quali giorni della settimana inviare l'avviso di batteria bassa.
   fields:
+    entry_id:
+      name: Veicolo
+      description: Necessario se è configurato più di un veicolo.
+      selector:
+        config_entry:
+          integration: renault_ev_center
     giorni:
       name: Giorni
       description: "Elenco: mon, tue, wed, thu, fri, sat, sun"

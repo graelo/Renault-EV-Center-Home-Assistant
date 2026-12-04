@@ -533,7 +533,13 @@ The side panel (`renault-ev-center-panel.js`) **doesn't need them**: it draws ev
 
 > If your car isn't called "Renault", replace `sensor.renault_` with the right prefix.
 
-[`examples/automazioni_esempio.yaml`](examples/automazioni_esempio.yaml) has ready notifications: charge finished, low battery away from home, evening summary.
+#### Built-in notifications
+
+- **Home Assistant → Settings → Devices & services → Renault EV Center → Configure → Notifications**: set a notification action such as `notify.mobile_app_phone`, the daily summary and car-ready times, and the deadline lead time and hour. Leave the action blank to disable delivery.
+- **Dashboard → Automations**: enable each built-in notification and configure the low-battery threshold, time window and days. The charge switches apply to detected sessions, not plug/unplug alone. The summary runs on the first update at or after its configured time, even on days with no driving.
+- **Dashboard → Settings → Notifications**: view the saved recipient, edit the message texts, or send a sample. A successful test means Home Assistant accepted the action, not that the phone displayed it. If the test fails, the panel shows the error. Tests do not require a matching vehicle event or an enabled notification switch.
+
+The integration does **not** create entries under **Home Assistant → Settings → Automations** for these notifications. [`examples/automazioni_esempio.yaml`](examples/automazioni_esempio.yaml) is only for optional custom rules. With multiple vehicles, supply `entry_id` when calling `renault_ev_center.test_notification` or `renault_ev_center.set_notify_texts` directly.
 
 ### ⚠️ Upgrading to 1.1.19
 
@@ -846,9 +852,13 @@ tableaux de bord YAML dans `dashboards/` : **apexcharts-card** et **mini-graph-c
 
 > Si votre voiture ne s'appelle pas « Renault », remplacez `sensor.renault_` par le bon préfixe.
 
-Dans [`examples/automazioni_esempio.yaml`](examples/automazioni_esempio.yaml) vous
-trouvez des notifications prêtes : recharge terminée, batterie faible loin de la maison,
-résumé du soir.
+### Notifications intégrées
+
+- **Home Assistant → Paramètres → Appareils et services → Renault EV Center → Configurer → Notifications** : indiquez l’action du destinataire (par exemple `notify.mobile_app_telephone`), les heures du résumé et de l’alerte « Voiture prête », ainsi que le préavis et l’heure des échéances. Laissez l’action vide pour désactiver l’envoi.
+- **Tableau de bord → Automatisations** : activez les notifications souhaitées et réglez le seuil, les jours et la plage horaire du rappel batterie faible. Les notifications de recharge suivent les sessions détectées, pas seulement la prise. Le résumé peut partir même sans trajet, à la première mise à jour après l’heure choisie.
+- **Tableau de bord → Réglages → Notifications** : vérifiez le destinataire enregistré, modifiez les textes et envoyez un exemple. Un test réussi signifie que Home Assistant a accepté l’action, pas que le téléphone l’a affichée. En cas d’échec, le panneau affiche l’erreur.
+
+**Aucune automatisation à créer dans Home Assistant.** Le fichier [`examples/automazioni_esempio.yaml`](examples/automazioni_esempio.yaml) est réservé aux règles personnalisées facultatives. Si plusieurs véhicules sont configurés, indiquez `entry_id` pour utiliser directement les actions `renault_ev_center.test_notification` ou `renault_ev_center.set_notify_texts`.
 
 ## ⚠️ Mise à jour vers la 1.1.19
 

@@ -2,6 +2,7 @@
   "title": "Renault EV Center",
   "config": {
     "error": {
+      "invalid_notify_action": "Gib eine Benachrichtigungsaktion wie notify.mobile_app_telefon ein oder lasse das Feld leer.",
       "home_off_peak_price_required": "Gib einen Niedertarifpreis ein, wenn du einen Sensor für die Tarifzeit auswählst."
     },
     "step": {
@@ -294,6 +295,7 @@
   },
   "options": {
     "error": {
+      "invalid_notify_action": "Gib eine Benachrichtigungsaktion wie notify.mobile_app_telefon ein oder lasse das Feld leer.",
       "home_off_peak_price_required": "Gib einen Niedertarifpreis ein, wenn du einen Sensor für die Tarifzeit auswählst."
     },
     "step": {

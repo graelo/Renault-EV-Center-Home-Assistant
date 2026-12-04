@@ -156,18 +156,11 @@ Dopo qualche minuto di guida dovresti vedere valori realistici (5–6 km/kWh in 
 
 I **viaggi** vengono rilevati automaticamente quando l'odometro aumenta; il viaggio si chiude dopo i minuti di timeout configurati.
 
-## 5. Automazioni consigliate
+## 5. Notifiche integrate
 
-Puoi crearle in automatico dalla vista **Automazioni → "Crea automazioni consigliate"**
-(oppure col servizio `renault_ev_center.set_notify_texts`). Le notifiche sono native: nessuna automazione da creare.
+Imposta il destinatario (es. `notify.mobile_app_tuo_telefono`) e gli orari in **Renault EV Center → Configura → Notifiche**. Nel pannello **Automazioni** accendi o spegni le notifiche e regola il promemoria batteria bassa. In **Impostazioni → Notifiche** puoi personalizzare i testi e fare una prova: il pannello segnala se Home Assistant ha accettato o rifiutato l’azione. Controlla poi il telefono.
 
-In alternativa copia ciò che ti serve da [`examples/automazioni_esempio.yaml`](../examples/automazioni_esempio.yaml):
-
-- 🔔 Notifica **ricarica completata** con kWh e costo
-- ⚠️ Avviso **batteria bassa** fuori casa
-- 📊 **Riassunto serale** dei km della giornata
-
-Sostituisci `notify.persistent_notification` con il tuo servizio di notifica (es. `notify.mobile_app_tuo_telefono`).
+Non serve creare automazioni in Home Assistant. Il file [`examples/automazioni_esempio.yaml`](../examples/automazioni_esempio.yaml) contiene solo esempi facoltativi per regole personalizzate.
 
 ## 5.1 Privacy e indirizzi (geocoding)
 

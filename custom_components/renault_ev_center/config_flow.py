@@ -62,12 +62,6 @@ from .const import (
     CONF_BALANCE_WPA,
     CONF_BALANCE_BATTERY_SOC_SENSOR,
     CONF_BATTERY_PRIORITY_MIN,
-    CONF_LOW_SOC_ENABLED,
-    CONF_LOW_SOC_THRESHOLD,
-    CONF_LOW_SOC_START,
-    CONF_LOW_SOC_END,
-    CONF_LOW_SOC_DAYS,
-    DEFAULT_LOW_SOC_DAYS,
     WEEKDAYS as WEEKDAY_KEYS,
     CONF_MODEL,
     MODELS,
@@ -85,8 +79,6 @@ from .const import (
     CONF_MAINT_ENABLED,
     CONF_ASSICURAZIONE_COSTO,
     CONF_ASSICURAZIONE_DATA,
-    CONF_NOTIFY_CHARGE_END,
-    CONF_NOTIFY_CHARGE_START,
     CONF_NOTIFY_DAYS,
     CONF_NOTIFY_SCADENZE_TIME,
     CONF_NOTIFY_SERVICE,
@@ -161,13 +153,10 @@ from .const import (
     DEFAULT_FUEL_LABEL,
     DEFAULT_FUEL_PRICE,
     DEFAULT_NAME,
-    DEFAULT_LOW_SOC_THRESHOLD,
     DEFAULT_MAX_AMPS,
     DEFAULT_MIN_AMPS,
     DEFAULT_BATTERY_PRIORITY,
     DEFAULT_WPA,
-    DEFAULT_LOW_SOC_START,
-    DEFAULT_LOW_SOC_END,
     DEFAULT_NOTIFY_DAYS,
     DEFAULT_RESERVE_KM,
     DEFAULT_NOTIFY_SCADENZE_TIME,
@@ -187,29 +176,14 @@ from .const import (
     DEFAULT_TRIP_TIMEOUT,
     DOMAIN,
 )
+from .notifications import notify_action
 
 _LOGGER = logging.getLogger(__name__)
 
 PERCENT_SENSOR = EntitySelectorConfig(domain="sensor", device_class="battery")
 ENERGY_SENSOR = EntitySelectorConfig(domain="sensor", device_class=["energy", "energy_storage"])
 
-WEEKDAY_LABELS = {
-    "mon": "Lunedì", "tue": "Martedì", "wed": "Mercoledì", "thu": "Giovedì",
-    "fri": "Venerdì", "sat": "Sabato", "sun": "Domenica",
-}
-WEEKDAY_OPTIONS = [SelectOptionDict(value=k, label=v) for k, v in WEEKDAY_LABELS.items()]
-
-# HA non traduce le label dei SelectSelector né lo unit_of_measurement dei NumberSelector:
-# si passano già nella lingua di Home Assistant.
-_WEEKDAYS = {
-    "it": ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"],
-    "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    "fr": ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"],
-    "es": ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"],
-    "de": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
-    "hr": ["Ponedjeljak", "Utorak", "Srijeda", "Četvrtak", "Petak", "Subota", "Nedjelja"],
-}
-_WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+# HA does not translate selector labels or units automatically.
 _UNITS = {
     "€/anno": {"en": "€/year", "fr": "€/an", "es": "€/año", "de": "€/Jahr", "hr": "€/godina"},
     "gg": {"en": "days", "fr": "j", "es": "días", "de": "Tage", "hr": "dana"},
@@ -230,11 +204,6 @@ def _flow_lang(hass: Any) -> str:
 
 def _unit(lang: str, unit: str) -> str:
     return _UNITS.get(unit, {}).get(lang, unit)
-
-
-def _weekday_options(lang: str) -> list[SelectOptionDict]:
-    labels = _WEEKDAYS.get(lang) or _WEEKDAYS["it"]
-    return [SelectOptionDict(value=k, label=labels[i]) for i, k in enumerate(_WEEKDAY_KEYS)]
 
 
 def _tagliando_mode_options(lang: str) -> list[SelectOptionDict]:
@@ -600,15 +569,6 @@ def _settings_schema(defaults: dict[str, Any], lang: str = "it") -> vol.Schema:
             vol.Optional(CONF_NOTIFY_SUMMARY_TIME, default=defaults.get(CONF_NOTIFY_SUMMARY_TIME, DEFAULT_NOTIFY_SUMMARY_TIME)): TimeSelector(),
             vol.Optional(CONF_NOTIFY_READY_TIME, default=defaults.get(CONF_NOTIFY_READY_TIME, DEFAULT_NOTIFY_READY_TIME)): TimeSelector(),
             vol.Optional(CONF_NOTIFY_SCADENZE_TIME, default=defaults.get(CONF_NOTIFY_SCADENZE_TIME, DEFAULT_NOTIFY_SCADENZE_TIME)): TimeSelector(),
-            vol.Required(CONF_NOTIFY_CHARGE_START, default=defaults.get(CONF_NOTIFY_CHARGE_START, True)): BooleanSelector(),
-            vol.Required(CONF_NOTIFY_CHARGE_END, default=defaults.get(CONF_NOTIFY_CHARGE_END, True)): BooleanSelector(),
-            vol.Required(CONF_LOW_SOC_ENABLED, default=defaults.get(CONF_LOW_SOC_ENABLED, True)): BooleanSelector(),
-            vol.Optional(CONF_LOW_SOC_THRESHOLD, default=defaults.get(CONF_LOW_SOC_THRESHOLD, DEFAULT_LOW_SOC_THRESHOLD)): NumberSelector(
-                NumberSelectorConfig(min=5, max=80, step=1, unit_of_measurement="%")),
-            vol.Optional(CONF_LOW_SOC_START, default=defaults.get(CONF_LOW_SOC_START, DEFAULT_LOW_SOC_START)): TimeSelector(),
-            vol.Optional(CONF_LOW_SOC_END, default=defaults.get(CONF_LOW_SOC_END, DEFAULT_LOW_SOC_END)): TimeSelector(),
-            vol.Optional(CONF_LOW_SOC_DAYS, default=defaults.get(CONF_LOW_SOC_DAYS, DEFAULT_LOW_SOC_DAYS)): SelectSelector(
-                SelectSelectorConfig(options=_weekday_options(lang), multiple=True)),
             vol.Optional(CONF_RESERVE_KM, default=defaults.get(CONF_RESERVE_KM, DEFAULT_RESERVE_KM)): NumberSelector(
                 NumberSelectorConfig(min=0, max=500, step=5, unit_of_measurement="km", mode=NumberSelectorMode.BOX)),
         }), {"collapsed": True}),
@@ -647,6 +607,16 @@ def _tariff_errors(data: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+def _settings_errors(data: dict[str, Any]) -> dict[str, str]:
+    errors = _tariff_errors(data)
+    if CONF_NOTIFY_SERVICE in data:
+        value = str(data[CONF_NOTIFY_SERVICE] or "").strip()
+        data[CONF_NOTIFY_SERVICE] = value
+        if value and not notify_action(value):
+            errors.setdefault("base", "invalid_notify_action")
+    return errors
+
+
 class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Wizard in tre passi."""
 
@@ -676,7 +646,7 @@ class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Schermata UNICA di configurazione: tutte le sezioni (come le Opzioni)."""
         defaults = _flat(user_input) if user_input is not None else {}
         _collect_zone_prices(defaults)
-        errors = _tariff_errors(defaults)
+        errors = _settings_errors(defaults)
         if user_input is not None and not errors:
             user_input = defaults
             # rifiuta la seconda entry che produrrebbe lo STESSO prefisso
@@ -717,11 +687,6 @@ class RenaultMateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_GSE_END, CONF_GSE_DOMENICA, CONF_GSE_HOLIDAY, CONF_GSE_WPA))
             if not user_input.get(CONF_SCADENZE_ENABLED):
                 _pop_vuoti((CONF_SCAD_BOLLO, CONF_SCAD_REVISIONE, CONF_SCAD_ASSICURAZIONE))
-            if not user_input.get(CONF_LOW_SOC_ENABLED):
-                _pop_vuoti((CONF_LOW_SOC_THRESHOLD, CONF_LOW_SOC_START,
-                            CONF_LOW_SOC_END, CONF_LOW_SOC_DAYS))
-            # notify_* NON dipendono dalla manutenzione: mai rimossi (erano nel blocco
-            # sbagliato per un copia-incolla)
             self._data.update(user_input)
             return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
         # schermata unica: auto + comandi + wallbox (dal profilo) + tutte le impostazioni
@@ -760,6 +725,9 @@ class RenaultMateOptionsFlow(config_entries.OptionsFlow):
                 # The entity selector omits its key when cleared; don't restore the old mapping.
                 data.setdefault(CONF_HOME_TARIFF_ENTITY, "")
                 data.setdefault(CONF_PRICE_HOME_OFF_PEAK, None)
+            if "notify" in user_input:
+                # An omitted optional selector in a submitted section can mean cleared.
+                data.setdefault(CONF_NOTIFY_SERVICE, "")
             _capacity_for_model(data)
             # I campi dentro una sezione collapsed possono NON essere riusati dal
             # form: async_create_entry(data=...) SOSTITUISCE entry.options, quindi
@@ -768,7 +736,7 @@ class RenaultMateOptionsFlow(config_entries.OptionsFlow):
             # un valore esplicitamente vuoto (None/"") resta vuoto.
             for k, v in base.items():
                 data.setdefault(k, v)
-            errors = _tariff_errors(data)
+            errors = _settings_errors(data)
             if not errors:
                 return self.async_create_entry(title="", data=data)
             base = data

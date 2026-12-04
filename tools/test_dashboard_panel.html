@@ -39,11 +39,21 @@
   const megHc = rec(megane, 'num_price_home_off_peak', 'number.tarif_hc_megane_renomme', 'price_home_off_peak');
   const r5Rate = rec(r5, 'num_price_home', 'number.r5_home_rate', 'price_home');
   const r5Hc = rec(r5, 'num_price_home_off_peak', 'number.r5_off_peak', 'price_home_off_peak');
-  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight, megReady, r5Ready, megRate, megHc, r5Rate, r5Hc];
-  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown', '33', '41', '0.18', '0.13', '0.21', 'unavailable'];
+  const megProg = rec(megane, 'programmazione', 'sensor.megane_schedule');
+  const r5Prog = rec(r5, 'programmazione', 'sensor.r5_schedule');
+  const daily = rec(megane, 'sw_notify_daily', 'switch.resume_renomme', 'notify_daily');
+  const readySwitch = rec(megane, 'sw_notify_ready', 'switch.prete_renommee', 'notify_ready');
+  const rows = [megKm, megKwh, duplicate, r5Km, r5Kwh, megBattery, megPlug, r5Light, megLight, megReady, r5Ready, megRate, megHc, r5Rate, r5Hc, megProg, r5Prog, daily, readySwitch];
+  const values = ['5.45', '18.36', '99', '7.00', '14.29', '70', 'on', 'unknown', 'unknown', '33', '41', '0.18', '0.13', '0.21', 'unavailable', '0', '0', 'on', 'on'];
   const states = Object.fromEntries(rows.map(({ entity_id }, i) => [entity_id, { entity_id, state: values[i], attributes: {} }]));
   states[megReady.entity_id].attributes = { notifica_attiva: true, campioni: 4, kwh_mancanti: 0 };
   states[r5Ready.entity_id].attributes = { notifica_attiva: true, campioni: 3, kwh_mancanti: 9 };
+  states[megProg.entity_id].attributes = {
+    notify_service: 'notify.mobile_app_megane', notify_days: 36,
+    notify_summary_time: '20:30:25', notify_ready_time: '21:00:00', notify_scadenze_time: '09:00:00',
+    notify_texts: { cc_title: 'Recharge terminée', lb_msg: 'Message personnalisé' },
+  };
+  states[r5Prog.entity_id].attributes = { notify_service: '', notify_days: 12 };
   const config = { entry_id: megane, overrides: { battery: megBattery.entity_id, plug: megPlug.entity_id, light: megLight.entity_id } };
 
   function render(options = {}, callWS = async () => rows, stateMap = states) {
@@ -169,7 +179,10 @@
       const { panel, calls } = render(config, callWS);
       await settle();
       expectKpi(panel, 'km_per_kwh', null, null);
-      panel.shadowRoot.querySelector('input[data-sw]').dispatchEvent(new Event('change', { bubbles: true }));
+      panel.shadowRoot.querySelector('.nav button[data-p="p9"]').click();
+      const disabled = panel.shadowRoot.querySelector('input[data-ntsw]');
+      eq(disabled.disabled, true, 'notification switches require an entity registry match');
+      disabled.dispatchEvent(new Event('change', { bubbles: true }));
       eq(calls, [], 'missing registry never generates an invalid service target');
       eq(panel._field('batt'), 70, 'explicit mappings work without registry');
     }
@@ -324,6 +337,60 @@
     eq(getComputedStyle(app).colorScheme, dark ? 'dark' : 'light', 'palette does not change the color scheme');
     panel._theme_('ev');
     result.dataset.result = 'pass';
+    {
+      localStorage.setItem('rec_notify', 'notify.stale_browser_value');
+      localStorage.setItem('rec_preavviso', '89');
+      const { panel, calls } = render(config);
+      await settle();
+      const root = panel.shadowRoot;
+      root.querySelector('.nav button[data-p="p9"]').click();
+      eq(root.querySelector('[data-f="notify_service"]').textContent, 'notify.mobile_app_megane', 'automations uses backend recipient');
+      eq(root.textContent.includes('Aucune automatisation Home Assistant n’est nécessaire.'), true, 'built-in notification hint (French)');
+      eq(root.querySelector('[data-c="autos-created"]'), null, 'no phantom created automations section');
+      eq(root.querySelector(`[data-ntsw="${daily.entity_id}"]`).checked, true, 'daily summary resolves own HA switch');
+      eq(root.querySelector(`[data-ntsw="${daily.entity_id}"]`).closest('label').textContent.includes('20:30:25'), true, 'configured summary time');
+      root.querySelector(`[data-ntsw="${readySwitch.entity_id}"]`).click();
+      await settle();
+      eq(calls.pop(), ['switch', 'turn_off', { entity_id: readySwitch.entity_id }], 'ready toggle calls the renamed switch');
+      eq(root.querySelector('[data-ntsw=""]').disabled, true, 'unresolved switch is disabled');
+      root.querySelector('.nav button[data-p="p10"]').click();
+      eq(root.querySelector('[data-f="notify_service"]').textContent, 'notify.mobile_app_megane', 'settings uses backend recipient');
+      eq(root.querySelector('[data-f="notify_days"]').textContent, '36', 'settings uses backend lead time');
+      eq(root.querySelector('input[data-f="notify_service"], [data-ls="rec_notify"]'), null, 'recipient is not editable from the dashboard');
+      const title = root.querySelector('[data-nt="cs_title"]');
+      title.value = 'En charge';
+      title.dispatchEvent(new Event('input'));
+      panel._update();
+      eq(title.value, 'En charge', 'unsaved text survives updates');
+      root.querySelector('[data-cmd="notify_save"]').click();
+      await settle();
+      eq(calls.pop(), ['renault_ev_center', 'set_notify_texts', {
+        texts: { cc_title: 'Recharge terminée', lb_msg: 'Message personnalisé', cs_title: 'En charge' }, entry_id: megane,
+      }], 'save targets one vehicle and preserves other templates');
+
+      const status = root.querySelector('[data-notify-result]');
+      let complete;
+      panel._hass.callService = (...args) => { calls.push(args); return new Promise((resolve) => { complete = resolve; }); };
+      root.querySelector('[data-ntype="cs"]').click();
+      eq(status.textContent, '', 'no test success before HA responds');
+      eq(calls.pop(), ['renault_ev_center', 'test_notification', { tipo: 'cs', entry_id: megane }], 'test targets this vehicle');
+      complete();
+      await settle();
+      eq(status.textContent.includes('Home Assistant a accepté le test'), true, 'success means HA accepted the call');
+      panel._hass.callService = async () => { throw { message: 'notification action not registered' }; };
+      root.querySelector('[data-ntype="cc"]').click();
+      await settle();
+      eq(status.textContent.includes('notification action not registered'), true, 'actual HA error reaches user');
+      eq(status.textContent.includes('accepté'), false, 'failed test shows no success');
+
+      const { panel: otherPanel } = render({ entry_id: r5, notify: 'notify.stale_yaml_value' });
+      await settle();
+      otherPanel.shadowRoot.querySelector('.nav button[data-p="p10"]').click();
+      eq(otherPanel.shadowRoot.querySelector('[data-f="notify_service"]').textContent, 'à configurer', 'no browser/YAML recipient fallback');
+      localStorage.removeItem('rec_notify');
+      localStorage.removeItem('rec_preavviso');
+    }
+
     result.textContent = 'PASS: Renault dashboard regression tests';
   } catch (error) {
     result.dataset.result = 'fail';

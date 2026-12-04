@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_WALLBOX_ENABLED, DOMAIN
 from .coordinator import PERIODS, RenaultMateCoordinator
@@ -1368,7 +1369,11 @@ class Programmazione(MateSensor):
         return {"schedule": dict(sch), "gse": gse, "home": home,
                 "zone_prices": dict(c.zone_prices),
                 "notify_texts": dict(c.notify_texts),
-                "notify_service": str(c.notify_service or "")}
+                "notify_service": c.notify_service,
+                "notify_days": c.notify_days,
+                "notify_summary_time": c.notify_summary_time,
+                "notify_ready_time": c.notify_ready_time,
+                "notify_scadenze_time": c.notify_scadenze_time}
 
 
 class Percorrenza(MateSensor):
@@ -1479,7 +1484,7 @@ class UsoTipico(MateSensor):
     def extra_state_attributes(self):
         coord = self.coordinator
         need = coord.dep_need
-        now = datetime.now()
+        now = dt_util.now()
         dep = next_departure(now, coord._dep_stats or {}, reserve_km=coord.reserve_km)
         stat = (coord._dep_stats or {}).get(now.weekday())
         counters = coord.store.data.get("counters", {}) or {}

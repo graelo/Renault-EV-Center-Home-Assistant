@@ -301,6 +301,12 @@ const I18N = {
     lbl_prova_notifiche: "▶ Send a test notification (sample data)",
     note_nt_vars: "Variables: {zona} {kwh} {durata} {soc0} {soc1} {costo}. Empty = default text.",
     toast_notify_saved: "💾 Texts saved",
+    notify_options: "Change the recipient and reminder timing in Home Assistant → Settings → Devices & services → Renault EV Center → Configure.",
+    notify_builtin: "These notifications are built in. You do not need to create a Home Assistant automation.",
+    notify_test_ok: "Home Assistant accepted the test. Check the destination device.",
+    notify_test_error: "Notification action failed",
+    notify_vehicle_missing: "Could not identify the Renault EV Center vehicle for this dashboard.",
+    notify_deadline_time: "Deadline reminder time",
     h3_backup: "💾 Data backup",
     btn_export_data: "⬇️ Export all data",
     btn_import_data: "⬆️ Import from file",
@@ -606,6 +612,12 @@ const I18N = {
     lbl_prova_notifiche: "▶ Envoyer une notification de test (données d'exemple)",
     note_nt_vars: "Variables : {zona} {kwh} {durata} {soc0} {soc1} {costo}. Vide = texte par défaut.",
     toast_notify_saved: "💾 Textes enregistrés",
+    notify_options: "Modifiez le destinataire et les horaires dans Home Assistant → Paramètres → Appareils et services → Renault EV Center → Configurer.",
+    notify_builtin: "Ces notifications sont intégrées. Aucune automatisation Home Assistant n’est nécessaire.",
+    notify_test_ok: "Home Assistant a accepté le test. Vérifiez l’appareil destinataire.",
+    notify_test_error: "Échec de l’action de notification",
+    notify_vehicle_missing: "Impossible d’identifier le véhicule Renault EV Center de ce tableau de bord.",
+    notify_deadline_time: "Heure du rappel des échéances",
     h3_backup: "💾 Sauvegarde",
     btn_export_data: "⬇️ Exporter toutes les données",
     btn_import_data: "⬆️ Importer depuis un fichier",
@@ -919,6 +931,12 @@ const I18N = {
     lbl_prova_notifiche: "▶ Enviar una notificación de prueba (datos de ejemplo)",
     note_nt_vars: "Variables: {zona} {kwh} {durata} {soc0} {soc1} {costo}. Vacío = texto por defecto.",
     toast_notify_saved: "💾 Textos guardados",
+    notify_options: "Cambia el destinatario y los horarios en Home Assistant → Ajustes → Dispositivos y servicios → Renault EV Center → Configurar.",
+    notify_builtin: "Estas notificaciones están integradas. No necesitas crear una automatización de Home Assistant.",
+    notify_test_ok: "Home Assistant aceptó la prueba. Comprueba el dispositivo destinatario.",
+    notify_test_error: "Error en la acción de notificación",
+    notify_vehicle_missing: "No se pudo identificar el vehículo de este panel.",
+    notify_deadline_time: "Hora del aviso de vencimientos",
     h3_backup: "💾 Copia de datos",
     btn_export_data: "⬇️ Exportar todos los datos",
     btn_import_data: "⬆️ Importar desde archivo",
@@ -1232,6 +1250,12 @@ const I18N = {
     lbl_prova_notifiche: "▶ Testbenachrichtigung senden (Beispieldaten)",
     note_nt_vars: "Variablen: {zona} {kwh} {durata} {soc0} {soc1} {costo}. Leer = Standardtext.",
     toast_notify_saved: "💾 Texte gespeichert",
+    notify_options: "Empfänger und Erinnerungszeiten unter Home Assistant → Einstellungen → Geräte & Dienste → Renault EV Center → Konfigurieren ändern.",
+    notify_builtin: "Diese Benachrichtigungen sind integriert. Du musst keine Home-Assistant-Automation erstellen.",
+    notify_test_ok: "Home Assistant hat den Test angenommen. Prüfe das Empfängergerät.",
+    notify_test_error: "Benachrichtigungsaktion fehlgeschlagen",
+    notify_vehicle_missing: "Das Fahrzeug für dieses Dashboard wurde nicht gefunden.",
+    notify_deadline_time: "Uhrzeit der Fristenerinnerung",
     h3_backup: "💾 Daten-Backup",
     btn_export_data: "⬇️ Alle Daten exportieren",
     btn_import_data: "⬆️ Aus Datei importieren",
@@ -3713,7 +3737,6 @@ class RenaultEvCenterPanel extends HTMLElement {
       entryId: config.entry_id || null,
       image: config.image || "/renault_ev_center/images/custom.png",
       imageFallback: config.imageFallback || "",
-      notify: config.notify || "",
       overrides: config.overrides || {},
       capacity: config.capacity || 60,
       wallbox: config.wallbox !== false,     // profilo base → false: niente pagina Wallbox
@@ -3724,6 +3747,7 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._built = false;
     this._raf = null;
     this._regKeys = null;
+    this._resolvedEntryId = null;
     this._regNames = null;
     this._carRows = [];
     this._regAsked = false;
@@ -3938,6 +3962,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       if (e.translation_key) put(translated, `${dom}:${e.translation_key}`, id);
       if (e.original_name) put(names, `${dom}:${this._slug(e.original_name)}`, id);
     }
+    this._resolvedEntryId = entry || null;
     this._regKeys = new Map([...translated, ...unique]);
     this._regNames = names;
 
@@ -4277,11 +4302,11 @@ class RenaultEvCenterPanel extends HTMLElement {
       case "topstop": return S._st(S._sid("viaggio_top_stop_del_mese"), S._sid("viaggio_top_stop"));
       // Extra p1/p10
       case "name": return S._cfg.name;
-      case "notify": {
-        const _pg = S._ownSensor("programmazione");
-        const _n = (_pg && _pg.attributes && _pg.attributes.notify_service) || "";
-        return _n || S._cfg.notify || _ui("da configurare");
-      }
+      case "notify_service":
+        return S._ownSensor("programmazione")?.attributes?.notify_service || _ui("da configurare");
+      case "notify_days":
+      case "notify_scadenze_time":
+        return S._ownSensor("programmazione")?.attributes?.[k] ?? null;
       // Impostazioni (entità di configurazione)
       case "n_price_home": return S._nid("costo_energia_casa");
       case "n_price_home_off_peak": return S._nid("price_home_off_peak");
@@ -4594,16 +4619,8 @@ class RenaultEvCenterPanel extends HTMLElement {
       el.addEventListener("input", mark);
       el.addEventListener("change", mark);
     });
-    // input locali (localStorage): prezzo diesel, consumo equivalente, notify, preavviso
-    this.shadowRoot.querySelectorAll("input[data-ls]").forEach((inp) => {
-      let saved = localStorage.getItem(inp.dataset.ls);
-      // notify: se non impostato localmente, prefill dall'integrazione (config wizard/opzioni)
-      if ((saved === null || saved === "") && inp.dataset.ls === "rec_notify") {
-        const _pg = this._ownSensor("programmazione");
-        saved = (_pg && _pg.attributes && _pg.attributes.notify_service) || "";
-      }
-      if (saved !== null && saved !== "") inp.value = saved;
-      inp.addEventListener("change", () => { localStorage.setItem(inp.dataset.ls, inp.value); this._update(); });
+    this.shadowRoot.querySelectorAll("[data-nt]").forEach((el) => {
+      el.addEventListener("input", () => { el.dataset.dirty = "true"; });
     });
     // selettore lingua (p10): override in localStorage, vuoto = segui HA
     const langSel = this.shadowRoot.querySelector("select[data-lang]");
@@ -4631,8 +4648,6 @@ class RenaultEvCenterPanel extends HTMLElement {
         this._update();
       });
     });
-    // notify salvato localmente → config runtime se non impostato in YAML
-    if (!this._cfg.notify) { const nn = localStorage.getItem("rec_notify"); if (nn) this._cfg.notify = nn; }
     this._update();
     this._theme_(this._theme);
   }
@@ -4794,77 +4809,41 @@ class RenaultEvCenterPanel extends HTMLElement {
         ? list.map((s) => `<div class="row"><span>🟢 ${_esc(s.attributes.friendly_name || s.entity_id)}</span></div>`).join("")
       : `<div style="color:var(--muted);font-size:12px">${_ui("Nessuna automazione attiva (Renault/Wallbox/Bilanciamento).")}</div>`;
   }
-  /** Toggle on/off delle automazioni create (pagina Automazioni). */
-  /** icona per automazione creata, dedotta dall'alias */
-  _autoIcon(txt) {
-    const t = String(txt).toLowerCase();
-    if (/scadenz|assicur|bollo|revision/.test(t)) return "🛡️";
-    if (/completat|fine ricarica/.test(t)) return "🔋";
-    if (/avvio|avvia/.test(t)) return "⚡";
-    if (/batteria bassa|low/.test(t)) return "⚠️";
-    if (/riassunt|giornalier/.test(t)) return "📊";
-    if (/clima|condizion|ac\b/.test(t)) return "❄️";
-    if (/bilanciament|solar/.test(t)) return "☀️";
-    if (/aggiorna|posizione|refresh/.test(t)) return "🔄";
-    if (/programma|ricarica/.test(t)) return "⏰";
-    return "🤖";
-  }
   _drawNotifSwitches(root) {
     const host = root.querySelector('[data-c="notif-switches"]');
     if (!host) return;
-    const S = this;
+    const timing = this._ownSensor("programmazione")?.attributes || {};
     const rows = [
-      ["daily_summary", _t("nt_sum", "📊 Riepilogo giornaliero")],
-      ["notifica_avvio_ricarica", _t("nt_start", "⚡ Notifica avvio ricarica")],
-      ["notifica_fine_ricarica", _t("nt_end", "🔋 Notifica fine ricarica")],
-      ["promemoria_batteria_bassa", _t("nt_low", "⚠️ Promemoria batteria bassa")],
-      ["notifica_auto_pronta", _t("nt_ready", "🚗 Auto pronta")],
-    ];
-    const sig = rows.map(([k]) => S._swid(k)).join("|");
+      ["notify_daily", _t("nt_sum", "📊 Riepilogo giornaliero"), timing.notify_summary_time],
+      ["notify_start", _t("nt_start", "⚡ Notifica avvio ricarica")],
+      ["notify_end", _t("nt_end", "🔋 Notifica fine ricarica")],
+      ["low_soc", _t("nt_low", "⚠️ Promemoria batteria bassa")],
+      ["notify_ready", _t("nt_ready", "🚗 Auto pronta"), timing.notify_ready_time],
+    ].map(([key, label, time]) => [this._swid(key), time ? `${label} · ${time}` : label]);
+    const sig = JSON.stringify(rows);
     if (host.dataset.sig !== sig) {
       host.dataset.sig = sig;
-      host.innerHTML = rows.map(([k, label]) => `<div class="row"><span>${label}</span><label class="switch"><input type="checkbox" data-ntsw="${_esc(S._swid(k))}"><span></span></label></div>`).join("");
-      host.querySelectorAll("[data-ntsw]").forEach((el) => el.addEventListener("change", () =>
-        S._call("switch", el.checked ? "turn_on" : "turn_off", { entity_id: el.dataset.ntsw },
-          el.checked ? "🔔 Notifica attivata" : "🔕 Notifica disattivata")));
+      host.innerHTML = rows.map(([id, label]) => `<label class="row"><span>${_esc(label)}</span><span class="switch"><input type="checkbox" data-ntsw="${_esc(id)}"><span></span></span></label>`).join("");
+      host.querySelectorAll("[data-ntsw]").forEach((el) => el.addEventListener("change", async () => {
+        const entity_id = el.dataset.ntsw;
+        if (!entity_id) return;
+        el.dataset.pending = "true";
+        el.disabled = true;
+        try {
+          await this._hass.callService("switch", el.checked ? "turn_on" : "turn_off", { entity_id });
+        } catch (err) {
+          this._toast(`${_t("notify_test_error", "Operazione non riuscita")}: ${err?.message || err}`);
+        } finally {
+          delete el.dataset.pending;
+          this._drawNotifSwitches(root);
+        }
+      }));
     }
-    rows.forEach(([k]) => {
-      const id = S._swid(k);
-      const el = host.querySelector(`[data-ntsw="${id}"]`);
-      const st = S._hass.states[id];
-      if (el && st && el.getRootNode().activeElement !== el) el.checked = st.state === "on";
-    });
-  }
-  _drawAutoToggles(root) {
-    const host = root.querySelector('[data-c="autos-created"]');
-    if (!host) return;
-    const S = this;
-    const list = Object.values(S._hass.states)
-      .filter((s) => s.entity_id.startsWith("automation.")
-        && s.state !== "unavailable" && s.state !== "unknown"
-        && /renault_ev_center|renault|wallbox|bilanc/i.test(s.entity_id + " " + (s.attributes.friendly_name || "")))
-      .sort((a, b) => String(a.attributes.friendly_name || a.entity_id)
-        .localeCompare(String(b.attributes.friendly_name || b.entity_id), "it"));
-    // ricostruisco la lista SOLO se è cambiata: così il refresh periodico non
-    // ricrea i checkbox (niente flicker, niente stato "spento" transitorio)
-    const sig = list.map((s) => s.entity_id).join("|");
-    if (host.dataset.sig !== sig) {
-      host.dataset.sig = sig;
-      host.innerHTML = list.length
-        ? list.map((s) => {
-          const nome = _esc(s.attributes.friendly_name || s.entity_id);
-          return `<div class="row"><span>${S._autoIcon(nome + " " + s.entity_id)} ${nome}</span><label class="switch"><input type="checkbox" ${s.state === "on" ? "checked" : ""} data-auto="${_esc(s.entity_id)}"><span></span></label></div>`;
-        }).join("")
-        : `<div style="color:var(--muted);font-size:12px">${_ui("Nessuna automazione Renault trovata. Usa \"Crea automazioni consigliate\" in Impostazioni.")}</div>`;
-      host.querySelectorAll("[data-auto]").forEach((el) => el.addEventListener("change", () =>
-        S._call("renault_ev_center", "set_auto_state",
-          { entity_id: el.dataset.auto, state: el.checked ? "on" : "off" },
-          el.checked ? "Automazione attivata" : "Automazione disattivata")));
-    }
-    // stato sempre allineato a HA, senza toccare quello che l'utente sta cliccando
-    list.forEach((s) => {
-      const el = host.querySelector(`[data-auto="${s.entity_id}"]`);
-      if (el && el.getRootNode().activeElement !== el) el.checked = s.state === "on";
+    host.querySelectorAll("[data-ntsw]").forEach((el) => {
+      if (el.dataset.pending) return;
+      const state = this._hass.states[el.dataset.ntsw]?.state;
+      el.disabled = state !== "on" && state !== "off";
+      el.checked = state === "on";
     });
   }
   _cmd(cmd, el) {
@@ -4897,7 +4876,8 @@ class RenaultEvCenterPanel extends HTMLElement {
       }
       case "csv": this._call(D, "export_trips_csv", {}, "📥 CSV esportato"); break;
       case "notify_save": this._saveNotifyTexts(); break;
-      case "notify_test": this._call(D, "test_notification", { tipo: el.dataset.ntype }, "🔔 Notifica di prova inviata"); break;
+      case "notify_test": this._notificationCall("test_notification", { tipo: el.dataset.ntype },
+        _t("notify_test_ok", "Home Assistant ha accettato il test. Controlla il dispositivo destinatario.")); break;
       case "refresh_car": this._call(D, "refresh_car", {}, "🔄 Aggiornamento auto richiesto"); break;
       case "schsave_ricarica": this._saveSchedule("ricarica"); break;
       case "schsave_clima": this._saveSchedule("clima"); break;
@@ -4967,8 +4947,8 @@ class RenaultEvCenterPanel extends HTMLElement {
       }
       case "lowsave": {
         const giorni = [...this.shadowRoot.querySelectorAll("[data-lowday].on")].map((e) => e.dataset.lowday);
-        this._call("renault_ev_center", "set_low_soc_days", { giorni }, "🔔 Giorni avviso salvati");
-        this._lowTouched = false;  // da ora li gestisce lo switch
+        this._notificationCall("set_low_soc_days", { giorni }, "🔔 Giorni avviso salvati", "[data-low-result]")
+          .then((ok) => { if (ok) this._lowTouched = false; });
         break;
       }
       case "add_charge_manual": {
@@ -5031,7 +5011,7 @@ class RenaultEvCenterPanel extends HTMLElement {
       bar.style.background = b === null ? "var(--line)" : b < 20 ? "var(--bad)" : b < 45 ? "var(--warn)" : "var(--accent)";
     }
     root.querySelectorAll("[data-f]").forEach((el) => {
-      if (el.tagName === "INPUT") return; // gli input data-ls si inizializzano in _build
+      if (el.tagName === "INPUT") return;
       if (el.dataset.dec) {
         const raw = this._field(el.dataset.f);
         const num = typeof raw === "number" ? raw : parseFloat(raw);
@@ -5183,7 +5163,6 @@ class RenaultEvCenterPanel extends HTMLElement {
     this._drawWallbox(root);
       this._drawAutos(root);
       this._drawPosHistory(root);
-    this._drawAutoToggles(root);
     this._drawNotifSwitches(root);
     // statistiche ricariche (ciambelle + tile) e grafico potenza wallbox
     this._drawChargesStats(root);
@@ -5380,19 +5359,41 @@ class RenaultEvCenterPanel extends HTMLElement {
   _fillNotifyTexts(prog) {
     const saved = (prog && prog.attributes && prog.attributes.notify_texts) || {};
     this.shadowRoot.querySelectorAll("[data-nt]").forEach((el) => {
-      if (el.getRootNode().activeElement === el) return; // non sovrascrivere mentre si scrive
+      if (el.dataset.dirty || el.getRootNode().activeElement === el) return;
       el.value = saved[el.dataset.nt] || "";
     });
   }
 
-  _saveNotifyTexts() {
-    const out = {};
-    this.shadowRoot.querySelectorAll("[data-nt]").forEach((el) => {
-      const v = String(el.value || "").trim();
-      if (v) out[el.dataset.nt] = v;
+  async _notificationCall(service, data, success, selector = "[data-notify-result]") {
+    const result = this.shadowRoot.querySelector(selector);
+    if (!result || this._notificationPending) return false;
+    const entry_id = this._cfg.entryId || this._resolvedEntryId;
+    this._notificationPending = true;
+    result.textContent = "";
+    try {
+      if (!entry_id) throw new Error(_t("notify_vehicle_missing", "Veicolo Renault EV Center non identificato."));
+      await this._hass.callService("renault_ev_center", service, { ...data, entry_id });
+      result.textContent = success;
+      return true;
+    } catch (err) {
+      result.textContent = `${_t("notify_test_error", "Operazione di notifica non riuscita")}: ${err?.message || err}`;
+      return false;
+    } finally {
+      this._notificationPending = false;
+    }
+  }
+
+  async _saveNotifyTexts() {
+    const out = { ...this._ownSensor("programmazione")?.attributes?.notify_texts };
+    const fields = this.shadowRoot.querySelectorAll("[data-nt]");
+    fields.forEach((el) => {
+      const value = el.value.trim();
+      if (value) out[el.dataset.nt] = value;
+      else delete out[el.dataset.nt];
     });
-    this._call("renault_ev_center", "set_notify_texts", { texts: out },
-      _t("toast_notify_saved", "💾 Testi salvati"));
+    if (await this._notificationCall("set_notify_texts", { texts: out }, _t("toast_notify_saved", "💾 Testi salvati"))) {
+      fields.forEach((el) => { if (el.value.trim() === (out[el.dataset.nt] || "")) delete el.dataset.dirty; });
+    }
   }
 
   /** risposta servizio (returnResponse) → payload, qualunque sia la forma */
@@ -7182,16 +7183,10 @@ const PAGES = () => ({
   p9: `<h1>Automazioni</h1>
   <div class="grid g2">
     <div class="card"><h3>${_t("h3_notifiche", "Notifiche")}</h3>
-      <div class="row"><span>${_t("lbl_servizio_notify", "📨 Servizio notify")}</span><b data-f="notify">—</b></div>
-      <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
-        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">🔔 Notifiche — attiva/disattiva</div>
-        <div data-c="notif-switches" style="display:flex;flex-direction:column;gap:2px"></div>
-      </div>
-      <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">🤖 Automazioni create — attiva/disattiva</div>
-        <div data-c="autos-created" style="display:flex;flex-direction:column;gap:2px"></div>
-        <div style="color:var(--muted);font-size:11.5px;margin-top:8px">Sono le automazioni create in Home Assistant (Impostazioni → Automazioni). Accendile/spegni da qui, senza YAML.</div>
-      </div></div>
+      <div class="row" style="flex-wrap:wrap"><span>${_t("lbl_servizio_notify", "📨 Servizio notify")}</span><b data-f="notify_service" style="overflow-wrap:anywhere;min-width:0">—</b></div>
+      <div data-c="notif-switches" style="display:flex;flex-direction:column;gap:2px"></div>
+      <div class="note">${_t("notify_builtin", "Queste notifiche sono integrate. Non serve creare un'automazione in Home Assistant.")}</div>
+    </div>
     <div class="card"><h3>${_t("h3_programma_ricarica", "⏰ Programma ricarica")}</h3>
       <div class="row"><span>${_t("lbl_attivo", "Attivo")}</span><label class="switch"><input type="checkbox" data-schon="ricarica"><span></span></label></div>
       <div class="row"><span>${_t("lbl_inizio", "Inizio")}</span><input type="time" data-sch="ricarica" data-k="inizio" value="23:30"></div>
@@ -7212,7 +7207,6 @@ const PAGES = () => ({
       <div style="color:var(--muted);font-size:11px;margin-top:6px">Premе il tasto Avvia A/C all'orario scelto (modo/temperatura non sono inviabili coi button Renault).</div>
     </div>
     <div class="card"><h3>${_t("h3_avviso_batteria_bassa", "🔔 Avviso batteria bassa")}</h3>
-      <div class="row"><span>${_t("lbl_attivo", "Attivo")}</span><label class="switch"><input type="checkbox" data-sw="sw_low"><span></span></label></div>
       <div class="row"><span>${_t("lbl_soglia", "Soglia")}</span><input type="number" data-n="n_low_soc" min="5" max="80" step="1" style="width:80px"><span class="u">%</span></div>
       <div class="row"><span>${_t("lbl_dalle", "Dalle")}</span><input type="time" data-time="t_low_start"></div>
       <div class="row"><span>${_t("lbl_alle", "Alle")}</span><input type="time" data-time="t_low_end"></div>
@@ -7220,17 +7214,11 @@ const PAGES = () => ({
         <span><span class="chip dchip" data-lowday="mon">Lun</span><span class="chip dchip" data-lowday="tue">Mar</span><span class="chip dchip" data-lowday="wed">Mer</span><span class="chip dchip" data-lowday="thu">Gio</span><span class="chip dchip" data-lowday="fri">Ven</span><span class="chip dchip" data-lowday="sat">Sab</span><span class="chip dchip" data-lowday="sun">Dom</span></span>
       </div>
       <div class="btn" data-cmd="lowsave" style="margin-top:10px">💾 Salva giorni</div>
+      <div data-low-result role="status" style="overflow-wrap:anywhere"></div>
       <div style="color:var(--muted);font-size:11.5px;margin-top:6px">Una notifica al giorno quando l'auto è <b>a casa</b>, sotto la soglia, nella fascia oraria e nei giorni scelti.</div>
     </div>
   </div>
-  <div style="color:var(--muted);font-size:11.5px;margin-top:8px">La schedulazione crea/aggiorna un'<b>automazione</b> in Home Assistant (orario + giorni) che preme il tasto di avvio.</div>
-  <div class="card" style="margin-top:16px"><h3>${_t("h3_come_si_cambiano_i_parametri", "Come si cambiano i parametri")}</h3>
-    <div style="color:var(--muted);font-size:13px;line-height:1.8">
-      Tutto in <b>Impostazioni → Integrazioni → Renault EV Center → Configura</b>:
-      servizio notify, % minima e fascia oraria del promemoria, modalità programmazione
-      (orario o %), orari e % di avvio/stop, pulsante di avvio carica e number target
-      per lo stop. Gli interruttori si trovano anche tra i dispositivi
-      ("Renault EV Center" → switch).</div></div>`,
+  <div class="note">${_t("notify_options", "Destinatario e orari degli avvisi: Home Assistant → Impostazioni → Dispositivi e servizi → Renault EV Center → Configura.")}</div>`,
 
   p10: `<h1>Impostazioni</h1>
   <div class="compact">
@@ -7290,8 +7278,10 @@ const PAGES = () => ({
         </select></div>
       <div style="color:var(--muted);font-size:11.5px;margin-top:4px">${_t("note_display_only", "Solo visualizzazione pannello: sensori e storico restano in km/€.")}</div></div>
     <div class="card"><h3>${_t("h3_notifiche", "🔔 Notifiche")}</h3>
-      <div class="inp"><span>${_t("lbl_servizio_notify_2", "Servizio notify")}</span><input data-ls="rec_notify" data-f="notify" style="width:110px"><span class="u"></span></div>
-      <div class="inp"><span>${_t("lbl_preavviso_scadenze", "Preavviso scadenze")}</span><input data-ls="rec_preavviso" value="30"><span class="u">gg</span></div>
+      <div class="row" style="flex-wrap:wrap"><span>${_t("lbl_servizio_notify_2", "Servizio notify")}</span><b data-f="notify_service" style="overflow-wrap:anywhere;min-width:0">—</b></div>
+      <div class="row"><span>${_t("lbl_preavviso_scadenze", "Preavviso scadenze")}</span><span><b data-f="notify_days">—</b> ${_ui("giorni")}</span></div>
+      <div class="row"><span>${_t("notify_deadline_time", "Orario avviso scadenze")}</span><b data-f="notify_scadenze_time">—</b></div>
+      <div class="note">${_t("notify_options", "Destinatario e orari degli avvisi: Home Assistant → Impostazioni → Dispositivi e servizi → Renault EV Center → Configura.")}</div>
       <div class="inp" style="margin-top:8px"><span>${_t("lbl_nt_start", "Titolo avvio")}</span><input data-nt="cs_title" style="width:150px"><span class="u"></span></div>
       <div class="inp"><span>${_t("lbl_nt_end_title", "Titolo fine")}</span><input data-nt="cc_title" style="width:150px"><span class="u"></span></div>
       <div style="margin-top:8px;font-size:12px;color:var(--muted)">${_t("lbl_nt_end_body", "Messaggio fine ricarica")}</div>
@@ -7299,12 +7289,11 @@ const PAGES = () => ({
       <div class="btn" data-cmd="notify_save" style="margin-top:8px">${_t("btn_notify_save", "💾 Salva testi")}</div>
       <div style="margin-top:10px;font-size:12px;color:var(--muted)">${_t("lbl_prova_notifiche", "▶ Invia una notifica di prova (dati di esempio)")}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-        ${[["cs", "🟢 Avvio ricarica"], ["cc", "🔋 Fine ricarica"], ["lb", "⚠️ Batteria bassa"], ["sum", "📊 Riepilogo giornaliero"], ["dead", "🛡️ Scadenze"], ["bal", "🏠 Bilanciamento casa"], ["sol", "☀️ Bilanciamento solare"], ["gse_stop", "⛔ GSE stop"], ["gse_go", "▶️ GSE ripresa"], ["auto_start", "⏰ Avvio programmato"]].map(([k, l]) => `<div class="btn" style="flex:0 0 auto;padding:6px 10px;font-size:12px" data-cmd="notify_test" data-ntype="${k}">${l}</div>`).join("")}
+        ${[["cs", "🟢 Avvio ricarica"], ["cc", "🔋 Fine ricarica"], ["lb", "⚠️ Batteria bassa"], ["sum", "📊 Riepilogo giornaliero"], ["ready", _t("nt_ready", "🚗 Auto pronta")], ["dead", "🛡️ Scadenze"], ["bal", "🏠 Bilanciamento casa"], ["sol", "☀️ Bilanciamento solare"], ["gse_stop", "⛔ GSE stop"], ["gse_go", "▶️ GSE ripresa"]].map(([k, l]) => `<button type="button" class="btn" style="flex:0 0 auto;padding:6px 10px;font-size:12px" data-cmd="notify_test" data-ntype="${k}">${l}</button>`).join("")}
       </div>
+      <div class="note" data-notify-result role="status" style="overflow-wrap:anywhere"></div>
       <div style="color:var(--muted);font-size:11.5px;margin-top:6px">${_t("note_nt_vars", "Variabili: {zona} {kwh} {durata} {soc0} {soc1} {costo}. Vuoto = testo predefinito.")}</div></div>
   </div>
-  <div class="card" style="margin-top:12px"><h3>${_t("h3_automazioni", "🤖 Automazioni")}</h3>
-    <div class="note" style="margin-top:0;border-top:none;padding-top:0">${_t("note_crea", "Le notifiche (avvio, fine ricarica, batteria bassa) sono inviate direttamente dall'integrazione: non servono automazioni. Se hai ancora le vecchie automazioni «Renault EV Center», eliminale da Impostazioni → Automazioni per evitare notifiche doppie. Esempi pronti in examples/.")}</div></div>
   </div>`,
 
   p11: `<h1>Wallbox</h1>

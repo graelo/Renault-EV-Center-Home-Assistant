@@ -2,6 +2,7 @@
   "title": "Renault EV Center",
   "config": {
     "error": {
+      "invalid_notify_action": "Introduce una acción de notificación, como notify.mobile_app_telefono, o deja el campo vacío.",
       "home_off_peak_price_required": "Introduce el precio en horas valle si seleccionas un sensor de periodo tarifario."
     },
     "step": {
@@ -294,6 +295,7 @@
   },
   "options": {
     "error": {
+      "invalid_notify_action": "Introduce una acción de notificación, como notify.mobile_app_telefono, o deja el campo vacío.",
       "home_off_peak_price_required": "Introduce el precio en horas valle si seleccionas un sensor de periodo tarifario."
     },
     "step": {

@@ -1,6 +1,9 @@
 {
   "title": "Renault EV Center",
   "config": {
+    "error": {
+      "invalid_notify_action": "Inserisci un servizio di notifica, ad esempio notify.mobile_app_telefono, oppure lascia vuoto."
+    },
     "step": {
       "user": {
         "title": "🧩 Profilo di installazione",
@@ -288,6 +291,9 @@
     }
   },
   "options": {
+    "error": {
+      "invalid_notify_action": "Inserisci un servizio di notifica, ad esempio notify.mobile_app_telefono, oppure lascia vuoto."
+    },
     "step": {
       "init": {
         "title": "Renault EV Center — Opzioni",

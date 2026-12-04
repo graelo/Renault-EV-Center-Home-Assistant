@@ -10,7 +10,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.service import async_register_admin_service
@@ -117,7 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Sync orario carica programmata fallita: %s", err)
 
-    # rimuove le automazioni legacy (es. 'batteria bassa fuori casa'): la notifica è nativa
+    # Warn about legacy automations; notifications are built in.
     await coordinator.async_cleanup_automations()
 
     await coordinator.async_config_entry_first_refresh()
@@ -238,20 +238,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def handle_set_notify_texts(call: ServiceCall) -> None:
         texts = call.data.get("texts") or {}
-        for coord in _all_coordinators(hass):
-            saved = coord.service_set_notify_texts(texts)
-            _LOGGER.info("Testi notifiche aggiornati: %s", list(saved))
+        coord = _notification_coordinator(hass, call)
+        saved = coord.service_set_notify_texts(texts)
+        _LOGGER.info("Testi notifiche aggiornati: %s", list(saved))
 
     async def handle_test_notification(call: ServiceCall) -> None:
-        tipo = str(call.data.get("tipo") or "cs")
-        for coord in _all_coordinators(hass):
-            ok = await coord.service_test_notification(tipo)
-            if ok:
-                _LOGGER.info("Notifica di prova '%s' inviata via %s", tipo, coord.notify_service)
-            else:
-                _LOGGER.warning(
-                    "Notifica di prova '%s' NON inviata: tipo sconosciuto o servizio notify "
-                    "non configurato (Configura > Notifiche)", tipo)
+        coord = _notification_coordinator(hass, call)
+        await coord.service_test_notification(call.data["tipo"])
 
     async def handle_set_charge_zones(call: ServiceCall) -> None:
         pairs = call.data.get("zones") or []
@@ -337,9 +330,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                                         getattr(coord, "version", ""))
 
     async def handle_set_low_soc_days(call: ServiceCall) -> None:
-        for coord in _all_coordinators(hass):
-            giorni = coord.service_set_low_soc_days(list(call.data.get("giorni", []) or []))
-            _LOGGER.info("Avviso batteria bassa — giorni: %s", giorni)
+        coord = _notification_coordinator(hass, call)
+        giorni = coord.service_set_low_soc_days(call.data.get("giorni", []))
+        _LOGGER.info("Avviso batteria bassa — giorni: %s", giorni)
 
     async def handle_set_schedule(call: ServiceCall) -> None:
         for coord in _all_coordinators(hass):
@@ -376,7 +369,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _register(SERVICE_EXPORT_CSV, handle_export_csv,
               supports_response=SupportsResponse.OPTIONAL)
     _register(SERVICE_SET_NOTIFY_TEXTS, handle_set_notify_texts,
-              schema=vol.Schema({vol.Optional("texts", default={}): dict}))
+              schema=vol.Schema({vol.Optional("entry_id"): cv.string,
+                                 vol.Optional("texts", default={}): dict}))
     _register(SERVICE_EXPORT_DATA, handle_export_data,
               supports_response=SupportsResponse.OPTIONAL)
     _register(SERVICE_IMPORT_DATA, handle_import_data, admin=True,
@@ -452,13 +446,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _register(SERVICE_CREATE_DASHBOARD, handle_create_dashboard)
     _register("refresh_car", handle_refresh_car)
     _register("test_notification", handle_test_notification,
-              schema=vol.Schema({vol.Optional("tipo", default="cs"): str}))
+              schema=vol.Schema({vol.Optional("entry_id"): cv.string,
+                                 vol.Optional("tipo", default="cs"): str}))
     _register("set_auto_state", handle_set_auto_state, schema=vol.Schema({
         vol.Required("entity_id"): str,
         vol.Required("state"): vol.In(["on", "off"]),
     }))
     _register(SERVICE_SET_LOW_SOC_DAYS, handle_set_low_soc_days,
-              vol.Schema({vol.Optional("giorni"): vol.All(list, [vol.In(WEEKDAYS)])}))
+              vol.Schema({vol.Optional("entry_id"): cv.string,
+                          vol.Optional("giorni"): vol.All(list, [vol.In(WEEKDAYS)])}))
     _register("set_schedule", handle_set_schedule, schema=vol.Schema({
         vol.Required("tipo"): vol.In(["ricarica", "clima", "promemoria"]),
         vol.Optional("attivo", default=True): cv.boolean,
@@ -475,6 +471,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 def _all_coordinators(hass: HomeAssistant) -> list[RenaultMateCoordinator]:
     return list(hass.data.get(DOMAIN, {}).values())
+
+
+def _notification_coordinator(hass: HomeAssistant, call: ServiceCall) -> RenaultMateCoordinator:
+    entry_id = call.data.get("entry_id")
+    if entry_id is not None:
+        coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
+        if coordinator is None:
+            raise ServiceValidationError("The selected Renault EV Center vehicle is not loaded.")
+        return coordinator
+    coordinators = _all_coordinators(hass)
+    if len(coordinators) != 1:
+        raise ServiceValidationError("Select a Renault EV Center vehicle (entry_id).")
+    return coordinators[0]
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -508,7 +517,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 SERVICE_DELETE_TRIP, SERVICE_ADD_MAINTENANCE,
                 SERVICE_DELETE_MAINTENANCE, SERVICE_RENEW_INSURANCE,
                 SERVICE_SET_SCADENZA, SERVICE_SET_TAGLIANDO, SERVICE_CREATE_DASHBOARD,
-                SERVICE_SET_LOW_SOC_DAYS,
+                SERVICE_SET_LOW_SOC_DAYS, "test_notification",
             ):
                 hass.services.async_remove(DOMAIN, name)
     return unload_ok

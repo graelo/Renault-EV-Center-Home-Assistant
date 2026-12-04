@@ -170,5 +170,5 @@ toute la vie de la voiture — pas seulement dans la case de comparaison. Laisse
 > la voiture. Ce n'est pas une erreur : ce sont deux questions différentes.
 
 ## 4. Services, FAQ et dépannage
-Les notifications (début, recharge terminée, batterie faible) sont envoyées par l'intégration : aucune automatisation à créer. Les textes se personnalisent depuis **Impostazioni → Notifiche** (service `renault_ev_center.set_notify_texts`).
+Les notifications sont envoyées par l’intégration : aucune automatisation à créer dans Home Assistant. Renseignez l’action du destinataire (`notify.mobile_app_telephone`, par exemple) dans **Renault EV Center → Configurer → Notifications**. Dans le tableau de bord, **Automatisations** contrôle les interrupteurs et le rappel batterie faible ; **Réglages → Notifications** permet de personnaliser les textes et de tester l’envoi. Le test signale les erreurs d’action de Home Assistant ; vérifiez ensuite le téléphone.
 Voir `docs/INSTALLATION.md` (EN) pour la référence complète.

@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CONF_LOW_SOC_ENABLED, CONF_NOTIFY_CHARGE_END, CONF_NOTIFY_CHARGE_START, DOMAIN
 from .coordinator import RenaultMateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,12 +22,14 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: RenaultMateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    # Old options seed the switches only if there is no restored switch state.
+    opts = coordinator.opts
     entities = [
         MateSwitch(coordinator, "notify_daily", True, "mdi:calendar-today"),
         MateSwitch(coordinator, "notify_ready", True, "mdi:car-clock"),
-        MateSwitch(coordinator, "notify_start", True, "mdi:battery-charging"),
-        MateSwitch(coordinator, "notify_end", True, "mdi:battery-charging-complete"),
-        MateSwitch(coordinator, "low_soc", True, "mdi:battery-alert"),
+        MateSwitch(coordinator, "notify_start", opts.get(CONF_NOTIFY_CHARGE_START, True), "mdi:battery-charging"),
+        MateSwitch(coordinator, "notify_end", opts.get(CONF_NOTIFY_CHARGE_END, True), "mdi:battery-charging-complete"),
+        MateSwitch(coordinator, "low_soc", opts.get(CONF_LOW_SOC_ENABLED, True), "mdi:battery-alert"),
         MateSwitch(coordinator, "charge_sched", False, "mdi:calendar-clock"),
         MateSwitch(coordinator, "balance", False, "mdi:solar-power"),
         MateSwitch(coordinator, "home_balance", False, "mdi:home-lightning-bolt"),
